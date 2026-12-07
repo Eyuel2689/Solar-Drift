@@ -1,0 +1,6 @@
+{
+  "name": "Solar Drift",
+  "description": "A high-speed 3D desert canyon hover-racing game built with Three.js featuring drifting physics, solar boost rings, jump ramps, near-miss combos, and dynamic Web Audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

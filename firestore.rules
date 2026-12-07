@@ -1,0 +1,347 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== Shared Security Primitives =====
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBoundedInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isAllowedLivery(val) {
+      return val is string && val in [
+        'ALPINE_WHITE',
+        'SOLAR_COPPER',
+        'STEALTH_OBSIDIAN',
+        'CRIMSON_APEX',
+        'AURORA_CHROME',
+        'PHANTOM_GOLD'
+      ];
+    }
+
+    function isAllowedPlane(val) {
+      return val is string && val in [
+        'STRIKER_MK1',
+        'VALKYRIE_DELTA',
+        'NEEDLE_X9',
+        'TITAN_GUNSHIP',
+        'SERAPH_SOLAR'
+      ];
+    }
+
+    function isAllowedFont(val) {
+      return val is string && val in [
+        'OXANIUM_STD',
+        'ORBITRON_CHROME',
+        'AUDIOWIDE_NEON',
+        'SYNE_AVANT',
+        'PRESS_START_RETRO',
+        'CINZEL_APEX'
+      ];
+    }
+
+    function isAllowedTrail(val) {
+      return val is string && val in [
+        'LIVERY_DEFAULT',
+        'PLASMA_SOLAR',
+        'PLASMA_CYAN',
+        'PLASMA_CRIMSON',
+        'PLASMA_VIOLET',
+        'PLASMA_PRISM'
+      ];
+    }
+
+    function isAllowedHudTheme(val) {
+      return val is string && val in [
+        'HUD_AMBER',
+        'HUD_EMERALD',
+        'HUD_CRIMSON',
+        'HUD_CYBER',
+        'HUD_GOLD'
+      ];
+    }
+
+    function isValidPlayerProfile(data, uid) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'credits',
+        'totalCreditsEarned',
+        'bestScore',
+        'bestDistance',
+        'peakSpeedKmh',
+        'totalRuns',
+        'totalRings',
+        'totalNearMisses',
+        'hasSolarPass',
+        'ownedLiveries',
+        'selectedLivery',
+        'ownedPlanes',
+        'selectedPlane',
+        'ownedFonts',
+        'selectedFont',
+        'ownedTrails',
+        'selectedTrail',
+        'ownedHudThemes',
+        'selectedHudTheme',
+        'upgradeNitro',
+        'upgradeShield',
+        'upgradeMagnet',
+        'upgradeHandling',
+        'claimedMissions',
+        'dailyStreak',
+        'lastDailyClaimDate',
+        'dailyDate',
+        'dailyRings',
+        'dailyNearMisses',
+        'dailyDistance',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'credits',
+        'totalCreditsEarned',
+        'bestScore',
+        'bestDistance',
+        'peakSpeedKmh',
+        'totalRuns',
+        'totalRings',
+        'totalNearMisses',
+        'hasSolarPass',
+        'ownedLiveries',
+        'selectedLivery',
+        'ownedPlanes',
+        'selectedPlane',
+        'ownedFonts',
+        'selectedFont',
+        'ownedTrails',
+        'selectedTrail',
+        'ownedHudThemes',
+        'selectedHudTheme',
+        'upgradeNitro',
+        'upgradeShield',
+        'upgradeMagnet',
+        'upgradeHandling',
+        'claimedMissions',
+        'dailyStreak',
+        'lastDailyClaimDate',
+        'dailyDate',
+        'dailyRings',
+        'dailyNearMisses',
+        'dailyDistance',
+        'updatedAt'
+      ])
+      && data.uid == uid
+      && data.uid == request.auth.uid
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 28
+      && isBoundedInt(data.credits, 0, 10000000)
+      && isBoundedInt(data.totalCreditsEarned, 0, 50000000)
+      && isBoundedInt(data.bestScore, 0, 100000000)
+      && isBoundedInt(data.bestDistance, 0, 10000000)
+      && isBoundedInt(data.peakSpeedKmh, 0, 2000)
+      && isBoundedInt(data.totalRuns, 0, 1000000)
+      && isBoundedInt(data.totalRings, 0, 5000000)
+      && isBoundedInt(data.totalNearMisses, 0, 5000000)
+      && data.hasSolarPass is bool
+      && data.ownedLiveries is list
+      && data.ownedLiveries.size() >= 1
+      && data.ownedLiveries.size() <= 12
+      && data.ownedLiveries.hasOnly([
+        'ALPINE_WHITE',
+        'SOLAR_COPPER',
+        'STEALTH_OBSIDIAN',
+        'CRIMSON_APEX',
+        'AURORA_CHROME',
+        'PHANTOM_GOLD'
+      ])
+      && isAllowedLivery(data.selectedLivery)
+      && data.ownedPlanes is list
+      && data.ownedPlanes.size() >= 1
+      && data.ownedPlanes.size() <= 12
+      && data.ownedPlanes.hasOnly([
+        'STRIKER_MK1',
+        'VALKYRIE_DELTA',
+        'NEEDLE_X9',
+        'TITAN_GUNSHIP',
+        'SERAPH_SOLAR'
+      ])
+      && isAllowedPlane(data.selectedPlane)
+      && data.ownedFonts is list
+      && data.ownedFonts.size() >= 1
+      && data.ownedFonts.size() <= 12
+      && data.ownedFonts.hasOnly([
+        'OXANIUM_STD',
+        'ORBITRON_CHROME',
+        'AUDIOWIDE_NEON',
+        'SYNE_AVANT',
+        'PRESS_START_RETRO',
+        'CINZEL_APEX'
+      ])
+      && isAllowedFont(data.selectedFont)
+      && data.ownedTrails is list
+      && data.ownedTrails.size() >= 1
+      && data.ownedTrails.size() <= 12
+      && data.ownedTrails.hasOnly([
+        'LIVERY_DEFAULT',
+        'PLASMA_SOLAR',
+        'PLASMA_CYAN',
+        'PLASMA_CRIMSON',
+        'PLASMA_VIOLET',
+        'PLASMA_PRISM'
+      ])
+      && isAllowedTrail(data.selectedTrail)
+      && data.ownedHudThemes is list
+      && data.ownedHudThemes.size() >= 1
+      && data.ownedHudThemes.size() <= 12
+      && data.ownedHudThemes.hasOnly([
+        'HUD_AMBER',
+        'HUD_EMERALD',
+        'HUD_CRIMSON',
+        'HUD_CYBER',
+        'HUD_GOLD'
+      ])
+      && isAllowedHudTheme(data.selectedHudTheme)
+      && isBoundedInt(data.upgradeNitro, 0, 5)
+      && isBoundedInt(data.upgradeShield, 0, 3)
+      && isBoundedInt(data.upgradeMagnet, 0, 5)
+      && isBoundedInt(data.upgradeHandling, 0, 5)
+      && data.claimedMissions is list
+      && data.claimedMissions.size() <= 40
+      && (data.claimedMissions.size() == 0 || data.claimedMissions[0] is string)
+      && isBoundedInt(data.dailyStreak, 0, 3650)
+      && data.lastDailyClaimDate is string && data.lastDailyClaimDate.size() <= 16
+      && data.dailyDate is string && data.dailyDate.size() <= 16
+      && isBoundedInt(data.dailyRings, 0, 100000)
+      && isBoundedInt(data.dailyNearMisses, 0, 100000)
+      && isBoundedInt(data.dailyDistance, 0, 10000000)
+      && data.updatedAt is int && data.updatedAt >= 0;
+    }
+
+    function isValidLeaderboardEntry(data, uid) {
+      return data.keys().hasAll([
+        'uid',
+        'pilotName',
+        'score',
+        'distance',
+        'peakSpeedKmh',
+        'ringsPassed',
+        'nearMisses',
+        'livery',
+        'hasSolarPass',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'pilotName',
+        'score',
+        'distance',
+        'peakSpeedKmh',
+        'ringsPassed',
+        'nearMisses',
+        'livery',
+        'hasSolarPass',
+        'updatedAt'
+      ])
+      && data.uid == uid
+      && data.uid == request.auth.uid
+      && data.pilotName is string && data.pilotName.size() >= 1 && data.pilotName.size() <= 28
+      && isBoundedInt(data.score, 0, 100000000)
+      && isBoundedInt(data.distance, 0, 10000000)
+      && isBoundedInt(data.peakSpeedKmh, 0, 2000)
+      && isBoundedInt(data.ringsPassed, 0, 100000)
+      && isBoundedInt(data.nearMisses, 0, 100000)
+      && isAllowedLivery(data.livery)
+      && data.hasSolarPass is bool
+      && data.updatedAt is int && data.updatedAt >= 0;
+    }
+
+    function isValidPurchaseRecord(data, uid) {
+      return data.keys().hasAll([
+        'uid',
+        'productId',
+        'mode',
+        'creditsGranted',
+        'amountCents',
+        'sessionId',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'productId',
+        'mode',
+        'creditsGranted',
+        'amountCents',
+        'sessionId',
+        'createdAt'
+      ])
+      && data.uid == uid
+      && data.uid == request.auth.uid
+      && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 48
+      && data.mode is string && data.mode in ['stripe', 'sandbox', 'rewarded']
+      && isBoundedInt(data.creditsGranted, 0, 100000)
+      && isBoundedInt(data.amountCents, 0, 100000)
+      && data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128
+      && data.createdAt is int && data.createdAt >= 0;
+    }
+
+    // Startup connection check path
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Owner-private player profiles
+    match /players/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidPlayerProfile(request.resource.data, uid);
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && isValidPlayerProfile(request.resource.data, uid);
+      allow delete: if false;
+
+      // Master-gated immutable purchase / reward ledger
+      match /purchases/{purchaseId} {
+        allow get: if isValidId(uid) && isValidId(purchaseId) && isOwner(uid)
+          && exists(/databases/$(database)/documents/players/$(uid));
+        allow list: if isValidId(uid) && isOwner(uid)
+          && exists(/databases/$(database)/documents/players/$(uid));
+        allow create: if isValidId(uid) && isValidId(purchaseId) && isOwner(uid)
+          && exists(/databases/$(database)/documents/players/$(uid))
+          && isValidPurchaseRecord(request.resource.data, uid);
+        allow update, delete: if false;
+      }
+    }
+
+    // Public global leaderboard (no PII, one best-run doc per pilot)
+    match /leaderboard/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if request.query.limit <= 50;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidLeaderboardEntry(request.resource.data, uid);
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.score >= resource.data.score
+        && isValidLeaderboardEntry(request.resource.data, uid);
+      allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

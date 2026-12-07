@@ -1,0 +1,289 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Persistent player wallet, craft upgrades, unlocked liveries, mission progress, and VIP Solar Pass entitlement.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public pilot callsign displayed on the leaderboard.",
+          "minLength": 1,
+          "maxLength": 28
+        },
+        "credits": {
+          "type": "integer",
+          "description": "Current Solar Credits balance."
+        },
+        "totalCreditsEarned": {
+          "type": "integer",
+          "description": "Lifetime Solar Credits earned."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Highest single-run score."
+        },
+        "bestDistance": {
+          "type": "integer",
+          "description": "Longest single-run distance in meters."
+        },
+        "peakSpeedKmh": {
+          "type": "integer",
+          "description": "Highest speed reached in km/h."
+        },
+        "totalRuns": {
+          "type": "integer",
+          "description": "Total completed runs."
+        },
+        "totalRings": {
+          "type": "integer",
+          "description": "Lifetime solar rings passed."
+        },
+        "totalNearMisses": {
+          "type": "integer",
+          "description": "Lifetime near-misses achieved."
+        },
+        "hasSolarPass": {
+          "type": "boolean",
+          "description": "Whether the player owns the Solar Pass VIP entitlement."
+        },
+        "ownedLiveries": {
+          "type": "array",
+          "description": "List of unlocked craft livery IDs (max 12)."
+        },
+        "selectedLivery": {
+          "type": "string",
+          "description": "Currently equipped craft livery ID.",
+          "maxLength": 32
+        },
+        "ownedPlanes": {
+          "type": "array",
+          "description": "List of unlocked 3D aircraft model IDs (max 12)."
+        },
+        "selectedPlane": {
+          "type": "string",
+          "description": "Currently equipped 3D aircraft model ID.",
+          "maxLength": 32
+        },
+        "ownedFonts": {
+          "type": "array",
+          "description": "List of unlocked premium typography font pack IDs (max 12)."
+        },
+        "selectedFont": {
+          "type": "string",
+          "description": "Currently equipped typography font pack ID.",
+          "maxLength": 32
+        },
+        "ownedTrails": {
+          "type": "array",
+          "description": "List of unlocked plasma exhaust trail IDs (max 12)."
+        },
+        "selectedTrail": {
+          "type": "string",
+          "description": "Currently equipped plasma exhaust trail ID.",
+          "maxLength": 32
+        },
+        "ownedHudThemes": {
+          "type": "array",
+          "description": "List of unlocked HUD cockpit theme IDs (max 12)."
+        },
+        "selectedHudTheme": {
+          "type": "string",
+          "description": "Currently equipped HUD cockpit theme ID.",
+          "maxLength": 32
+        },
+        "upgradeNitro": {
+          "type": "integer",
+          "description": "Nitro Core upgrade level (0-5)."
+        },
+        "upgradeShield": {
+          "type": "integer",
+          "description": "Shield Matrix upgrade level (0-3)."
+        },
+        "upgradeMagnet": {
+          "type": "integer",
+          "description": "Shard Magnet upgrade level (0-5)."
+        },
+        "upgradeHandling": {
+          "type": "integer",
+          "description": "Aero Thrusters upgrade level (0-5)."
+        },
+        "claimedMissions": {
+          "type": "array",
+          "description": "IDs of claimed daily and career missions (max 40)."
+        },
+        "dailyStreak": {
+          "type": "integer",
+          "description": "Consecutive daily login claim count."
+        },
+        "lastDailyClaimDate": {
+          "type": "string",
+          "description": "UTC date string (YYYY-MM-DD) of last daily login claim.",
+          "maxLength": 16
+        },
+        "dailyDate": {
+          "type": "string",
+          "description": "UTC date string (YYYY-MM-DD) for active daily mission counters.",
+          "maxLength": 16
+        },
+        "dailyRings": {
+          "type": "integer",
+          "description": "Rings passed today."
+        },
+        "dailyNearMisses": {
+          "type": "integer",
+          "description": "Near misses achieved today."
+        },
+        "dailyDistance": {
+          "type": "integer",
+          "description": "Meters flown today."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Unix epoch ms timestamp of last save."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "credits",
+        "bestScore",
+        "hasSolarPass",
+        "ownedLiveries",
+        "selectedLivery",
+        "upgradeNitro",
+        "upgradeShield",
+        "upgradeMagnet",
+        "upgradeHandling",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public high-score record per authenticated pilot (zero PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128
+        },
+        "pilotName": {
+          "type": "string",
+          "description": "Sanitized pilot callsign.",
+          "minLength": 1,
+          "maxLength": 28
+        },
+        "score": {
+          "type": "integer",
+          "description": "Best run score."
+        },
+        "distance": {
+          "type": "integer",
+          "description": "Distance achieved in meters during best run."
+        },
+        "peakSpeedKmh": {
+          "type": "integer",
+          "description": "Peak speed in km/h."
+        },
+        "ringsPassed": {
+          "type": "integer",
+          "description": "Solar rings threaded during best run."
+        },
+        "nearMisses": {
+          "type": "integer",
+          "description": "Near misses during best run."
+        },
+        "livery": {
+          "type": "string",
+          "description": "Craft livery ID used on best run.",
+          "maxLength": 32
+        },
+        "hasSolarPass": {
+          "type": "boolean",
+          "description": "VIP badge indicator."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Unix epoch ms timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "pilotName",
+        "score",
+        "distance",
+        "peakSpeedKmh",
+        "livery",
+        "hasSolarPass",
+        "updatedAt"
+      ]
+    },
+    "PurchaseRecord": {
+      "title": "PurchaseRecord",
+      "description": "Audit ledger entry for store packs, Solar Pass, and sandbox test unlocks.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128
+        },
+        "productId": {
+          "type": "string",
+          "description": "Catalog product identifier.",
+          "maxLength": 48
+        },
+        "mode": {
+          "type": "string",
+          "description": "Fulfillment mode (stripe, sandbox, rewarded).",
+          "enum": ["stripe", "sandbox", "rewarded"]
+        },
+        "creditsGranted": {
+          "type": "integer",
+          "description": "Solar Credits added by this transaction."
+        },
+        "amountCents": {
+          "type": "integer",
+          "description": "Price in USD cents (0 for sandbox/rewarded)."
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Stripe session ID or generated ledger reference.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Unix epoch ms timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "productId",
+        "mode",
+        "creditsGranted",
+        "amountCents",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/players/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Owner-private player progression, credits wallet, upgrades, and mission progress."
+    },
+    "/players/{uid}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseRecord" },
+      "description": "Owner-private immutable purchase and reward history."
+    },
+    "/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Publicly readable global leaderboard containing each pilot's best run without PII."
+    }
+  }
+}

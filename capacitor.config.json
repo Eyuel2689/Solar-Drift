@@ -1,0 +1,20 @@
+{
+  "appId": "com.solardrift.app",
+  "appName": "Solar Drift",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#140e12",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "AdMob": {
+      "requestTrackingAuthorization": false,
+      "initializeForTesting": false
+    }
+  }
+}

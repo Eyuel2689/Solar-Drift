@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Solar Drift — 3D Canyon Hover Racer</title>
+    <meta name="description" content="A high-speed 3D desert canyon hover-racing game built with Three.js featuring drifting physics, solar boost rings, jump ramps, near-miss combos, and dynamic Web Audio." />
+    <meta property="og:title" content="Solar Drift — 3D Canyon Hover Racer" />
+    <meta property="og:description" content="A high-speed 3D desert canyon hover-racing game built with Three.js featuring drifting physics, solar boost rings, jump ramps, near-miss combos, and dynamic Web Audio." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png" />
+    <meta property="og:image:alt" content="Solar Drift 3D Canyon Hover Racer cover artwork" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png" />
+    <meta name="theme-color" content="#f59e0b" />
+    <link rel="icon" type="image/png" href="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Audiowide&family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Orbitron:wght@600;700;800&family=Oxanium:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Press+Start+2P&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="overflow-hidden bg-[#140e12] text-slate-100 antialiased select-none" style="margin:0;background:#140e12;color:#f8fafc;">
+    <div id="root">
+      <div id="boot-splash" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#140e12;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px;">
+        <img src="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png" alt="Solar Drift" width="96" height="134" style="border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,0.2);box-shadow:0 12px 32px rgba(0,0,0,0.6);" />
+        <div style="font-size:24px;font-weight:800;letter-spacing:0.06em;">SOLAR DRIFT</div>
+        <div id="boot-status" style="font-size:13px;color:#fcd34d;">Loading 3D canyon...</div>
+      </div>
+    </div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var el = document.getElementById('boot-status');
+        if (el) {
+          el.style.color = '#fda4af';
+          el.textContent = 'Startup error: ' + (e.message || 'Unable to load module');
+        }
+      });
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
