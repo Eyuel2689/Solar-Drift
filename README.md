@@ -48,21 +48,27 @@ The AdMob App ID is pre-configured in `android/app/src/main/AndroidManifest.xml`
 
 ## Building Android APK & AAB on GitHub
 
-Push this repository to GitHub and the **Build Android APK & AAB** workflow (`.github/workflows/build-android.yml`) will automatically build and upload:
+Push this repository to GitHub and the **Build Android APK & AAB** workflow (`.github/workflows/build-android.yml`) will automatically build, signature-verify, and upload **two** artifacts in the **Actions** tab (unzip the GitHub `.zip` download before installing or uploading):
 
-- `solar-drift-debug.apk` (installable debug build)
-- `solar-drift-release.apk` (release APK)
-- `solar-drift-release.aab` (Google Play App Bundle)
+- `solar-drift-test-apk` → **`solar-drift-test.apk`** (one always-signed, installable APK for testing on Android phones)
+- `solar-drift-playstore-aab` → **`solar-drift-playstore.aab`** (Google Play App Bundle)
 
-Download them from the **Actions** tab after each run (or push a version tag like `v1.0.0` to attach them to a GitHub Release automatically).
+Push a version tag (e.g. `v1.0.0`) to also attach both files directly to a GitHub Release.
 
-### Optional: Signed Release Builds for Google Play
+### Generate & Set Up Your Upload Key (Required for Google Play & Future Updates)
 
-Add these 4 repository secrets under **Settings → Secrets and variables → Actions** to automatically sign `.apk` and `.aab` releases (without them, the workflow still succeeds with a debug APK and unsigned release artifacts):
+Never commit `.jks` keystores or passwords to Git. Instead:
+
+1. In GitHub, open **Actions → Generate Upload Keystore → Run workflow** once.
+2. Download the `solar-drift-upload-keystore-BACKUP-AND-DELETE` artifact (auto-expires in 1 day), **save `solar-drift-upload.jks` and `GITHUB_SECRETS_SETUP.txt` safely for all future updates**, then delete the artifact from GitHub.
+3. Add these 4 secrets under **Settings → Secrets and variables → Actions**:
 
 | Secret | Description |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Base64-encoded `.jks` / `.keystore` file (`base64 -w 0 release.keystore`) |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | Key alias inside the keystore |
-| `ANDROID_KEY_PASSWORD` | Key password |
+| `ANDROID_KEYSTORE_BASE64` | Single-line base64 contents from `ANDROID_KEYSTORE_BASE64.txt` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password from `GITHUB_SECRETS_SETUP.txt` |
+| `ANDROID_KEY_ALIAS` | Key alias (default `solar-drift-upload`) |
+| `ANDROID_KEY_PASSWORD` | Key password from `GITHUB_SECRETS_SETUP.txt` |
+
+4. Re-run **Build Android APK & AAB** to produce your release-signed `solar-drift-test.apk` and `solar-drift-playstore.aab`.
+

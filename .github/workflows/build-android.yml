@@ -57,19 +57,22 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Decode release keystore (if configured)
+      - name: Decode upload keystore (if configured)
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/release.keystore
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
-            echo "Release keystore decoded — APK and AAB will be signed."
+            echo "Upload keystore decoded — APK and Play Store AAB will be signed."
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "No ANDROID_KEYSTORE_BASE64 secret found — building debug APK + unsigned release APK/AAB."
+            echo "Signing secrets not configured yet — building a signed test APK (debug key) + unsigned AAB."
           fi
 
       - name: Resolve version properties
@@ -93,7 +96,7 @@ jobs:
           echo "code=$VCODE" >> "$GITHUB_OUTPUT"
           echo "Building Solar Drift v$VNAME (versionCode $VCODE)"
 
-      - name: Build Debug APK, Release APK, and Release AAB
+      - name: Build single installable APK and Play Store AAB
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
@@ -102,44 +105,70 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease bundleRelease \
-            -PversionName="${{ steps.version.outputs.name }}" \
-            -PversionCode="${{ steps.version.outputs.code }}"
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease bundleRelease \
+              -PversionName="${{ steps.version.outputs.name }}" \
+              -PversionCode="${{ steps.version.outputs.code }}"
+          else
+            ./gradlew assembleDebug bundleRelease \
+              -PversionName="${{ steps.version.outputs.name }}" \
+              -PversionCode="${{ steps.version.outputs.code }}"
+          fi
 
-      - name: Collect APK & AAB artifacts
+      - name: Verify and package single APK + Play Store AAB
         run: |
           mkdir -p release-artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/solar-drift-debug.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
 
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/solar-drift-release.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-release.aab
+            cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/solar-drift-test.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore.aab
+
+            echo "Verifying signed release APK..."
+            "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
+
+            echo "Verifying signed Play Store AAB..."
+            jarsigner -verify -strict release-artifacts/solar-drift-playstore.aab
           else
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk release-artifacts/solar-drift-release-unsigned.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-release-unsigned.aab
+            cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/solar-drift-test.apk
+            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore-UNSIGNED.aab
+
+            echo "Verifying signed test APK (debug key)..."
+            "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
           fi
 
           ls -lh release-artifacts/
 
-      - name: Upload Debug APK artifact
+      - name: Write build summary
+        run: |
+          echo "## Solar Drift Android Build v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            echo "- **Test APK:** \`solar-drift-test.apk\` (signed with your release upload key — unzip before installing on Android)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Play Store AAB:** \`solar-drift-playstore.aab\` (signed & verified — ready to upload to Google Play Console)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- **Test APK:** \`solar-drift-test.apk\` (signed with Android debug key — unzip before installing on Android)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Play Store AAB:** \`solar-drift-playstore-UNSIGNED.aab\` (**unsigned** — Google Play requires a signed AAB)" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "### How to sign for Google Play & future updates" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. Go to **Actions → Generate Upload Keystore → Run workflow** once." >> "$GITHUB_STEP_SUMMARY"
+            echo "2. Download and back up the keystore bundle (keep it forever — you need the same key for all future Play Store updates)." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. Add the 4 secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) under **Settings → Secrets and variables → Actions**." >> "$GITHUB_STEP_SUMMARY"
+            echo "4. Re-run **Build Android APK & AAB**." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Test APK (unzip before installing)
         uses: actions/upload-artifact@v6
         with:
-          name: solar-drift-debug-apk
-          path: release-artifacts/solar-drift-debug.apk
+          name: solar-drift-test-apk
+          path: release-artifacts/solar-drift-test.apk
           retention-days: 30
 
-      - name: Upload Release APK artifact
+      - name: Upload Play Store AAB
         uses: actions/upload-artifact@v6
         with:
-          name: solar-drift-release-apk
-          path: release-artifacts/solar-drift-release*.apk
-          retention-days: 30
-
-      - name: Upload Release AAB artifact (Google Play)
-        uses: actions/upload-artifact@v6
-        with:
-          name: solar-drift-release-aab
-          path: release-artifacts/solar-drift-release*.aab
+          name: solar-drift-playstore-aab
+          path: release-artifacts/solar-drift-playstore*.aab
           retention-days: 30
 
       - name: Clean up decoded keystore
