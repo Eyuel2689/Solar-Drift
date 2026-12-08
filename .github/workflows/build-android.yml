@@ -240,9 +240,14 @@ jobs:
       - name: Verify and stage signed Play Store AAB
         if: steps.keystore.outputs.signed == 'true'
         run: |
+          set -euo pipefail
           cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore.aab
-          # Strict check: fail build if AAB is not validly signed
-          jarsigner -verify -strict release-artifacts/solar-drift-playstore.aab
+          # Verify AAB cryptographic signature without -strict (Google Play upload keys are self-signed, which makes -strict return exit code 4)
+          VERIFY_OUT=$(jarsigner -verify release-artifacts/solar-drift-playstore.aab)
+          echo "$VERIFY_OUT"
+          echo "$VERIFY_OUT" | grep -q "jar verified."
+          # Confirm the AAB actually contains a signature block (reject unsigned bundles)
+          jar tf release-artifacts/solar-drift-playstore.aab | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'
           ls -lh release-artifacts/
 
       - name: Write build summary
