@@ -12,7 +12,7 @@ export type LiveryId =
 
 export type CameraMode = 'CHASE' | 'LOW_WING';
 
-export type GameMode = 'ENDLESS' | 'SOLAR_RUSH' | 'HYPER_MACH';
+export type GameMode = 'ENDLESS' | 'SOLAR_RUSH' | 'HYPER_MACH' | 'APEX_OVERDRIVE';
 
 export interface GameModeSpec {
   id: GameMode;
@@ -20,6 +20,10 @@ export interface GameModeSpec {
   shortLabel: string;
   description: string;
   payoutLabel: string;
+  creditMultiplier: number;
+  scoreMultiplier: number;
+  requirementLabel?: string;
+  premiumOnly?: boolean;
 }
 
 export const GAME_MODE_SPECS: Record<GameMode, GameModeSpec> = {
@@ -27,26 +31,50 @@ export const GAME_MODE_SPECS: Record<GameMode, GameModeSpec> = {
     id: 'ENDLESS',
     label: 'Endless Drift',
     shortLabel: 'Endless',
-    description: 'Classic infinite canyon run with progressive speed & biomes.',
+    description: 'Classic infinite canyon run with progressive speed & rising hull wear.',
     payoutLabel: '1.0× SC',
+    creditMultiplier: 1.0,
+    scoreMultiplier: 1.0,
   },
   SOLAR_RUSH: {
     id: 'SOLAR_RUSH',
     label: 'Solar Rush (90s)',
     shortLabel: 'Rush 90s',
     description: 'Beat the clock! Solar rings +4s, Sky rings +7s, Near misses +2s.',
-    payoutLabel: '1.25× SC',
+    payoutLabel: '1.3× SC',
+    creditMultiplier: 1.3,
+    scoreMultiplier: 1.25,
+    requirementLabel: 'Requires 3+ Upgrades, New Plane, or VIP',
   },
   HYPER_MACH: {
     id: 'HYPER_MACH',
     label: 'Hyper Mach',
     shortLabel: 'Hyper',
-    description: 'High-velocity start (460+ km/h) for elite reflexes & huge rewards.',
-    payoutLabel: '1.5× SC',
+    description: 'High-velocity start (460+ km/h) for elite reflexes & boosted payouts.',
+    payoutLabel: '1.65× SC',
+    creditMultiplier: 1.65,
+    scoreMultiplier: 1.55,
+    requirementLabel: 'Requires 8+ Upgrades, Any Premium Plane ($3.99+), or VIP',
+  },
+  APEX_OVERDRIVE: {
+    id: 'APEX_OVERDRIVE',
+    label: 'Apex Overdrive',
+    shortLabel: 'Apex VIP',
+    description: 'Blistering 540+ km/h sovereign circuit with huge SC & score multipliers.',
+    payoutLabel: '2.5× SC',
+    creditMultiplier: 2.5,
+    scoreMultiplier: 2.2,
+    requirementLabel: 'Exclusive: $5.99+ Premium Plane (Manta / Seraph / Valhalla)',
+    premiumOnly: true,
   },
 };
 
-export const GAME_MODE_ORDER: GameMode[] = ['ENDLESS', 'SOLAR_RUSH', 'HYPER_MACH'];
+export const GAME_MODE_ORDER: GameMode[] = [
+  'ENDLESS',
+  'SOLAR_RUSH',
+  'HYPER_MACH',
+  'APEX_OVERDRIVE',
+];
 
 export interface CraftUpgrades {
   nitro: number; // 0..5
@@ -63,6 +91,8 @@ export interface RunReport {
   nearMisses: number;
   shardsCollected: number;
   creditsEarned: number;
+  hullDamage: number;
+  impactsTaken: number;
   livery: LiveryId;
 }
 
@@ -130,6 +160,9 @@ export interface HudState {
   shardsCollected: number;
   creditsEarnedRun: number;
   reviveUsedThisRun: boolean;
+  freeRevivesRemaining: number;
+  powerRating: number;
+  creditMult: number;
   gameMode: GameMode;
   timeRemaining: number; // used in SOLAR_RUSH mode
   overdriveTimer: number; // seconds left of Overdrive Headstart
@@ -228,7 +261,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'SOLAR_COPPER',
     label: 'Solar Copper',
     tier: 'Rare',
-    priceCredits: 250,
+    priceCredits: 14000,
     swatch: '#D97706',
     primaryColor: 0xc86428,
     primaryRoughness: 0.22,
@@ -243,7 +276,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'STEALTH_OBSIDIAN',
     label: 'Obsidian',
     tier: 'Rare',
-    priceCredits: 400,
+    priceCredits: 22000,
     swatch: '#334155',
     primaryColor: 0x1e2430,
     primaryRoughness: 0.36,
@@ -258,7 +291,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'CRIMSON_APEX',
     label: 'Crimson Apex',
     tier: 'Epic',
-    priceCredits: 750,
+    priceCredits: 36000,
     swatch: '#DC2626',
     primaryColor: 0xb91c1c,
     primaryRoughness: 0.2,
@@ -273,7 +306,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'AURORA_CHROME',
     label: 'Aurora Chrome',
     tier: 'Epic',
-    priceCredits: 1200,
+    priceCredits: 55000,
     swatch: '#2DD4BF',
     primaryColor: 0x99f6e4,
     primaryRoughness: 0.14,
@@ -288,7 +321,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'PHANTOM_GOLD',
     label: 'Phantom Gold',
     tier: 'VIP',
-    priceCredits: 2000,
+    priceCredits: 0,
     passIncluded: true,
     swatch: '#FACC15',
     primaryColor: 0xeab308,

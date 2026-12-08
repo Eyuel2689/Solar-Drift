@@ -34,20 +34,25 @@ service cloud.firestore {
       return val is string && val in [
         'STRIKER_MK1',
         'VALKYRIE_DELTA',
+        'SCORPION_STING',
         'NEEDLE_X9',
         'TITAN_GUNSHIP',
-        'SERAPH_SOLAR'
+        'PHANTOM_MANTA',
+        'SERAPH_SOLAR',
+        'APEX_VALHALLA'
       ];
     }
 
-    function isAllowedFont(val) {
+    function isAllowedTopography(val) {
       return val is string && val in [
-        'OXANIUM_STD',
-        'ORBITRON_CHROME',
-        'AUDIOWIDE_NEON',
-        'SYNE_AVANT',
-        'PRESS_START_RETRO',
-        'CINZEL_APEX'
+        'RED_MESA',
+        'COBALT_DUNES',
+        'DUSK_BADLANDS',
+        'EMERALD_STEPPE',
+        'GLACIAL_FJORD',
+        'OBSIDIAN_CALDERA',
+        'MARS_VALLES',
+        'NEBULA_CITADEL'
       ];
     }
 
@@ -56,8 +61,10 @@ service cloud.firestore {
         'LIVERY_DEFAULT',
         'PLASMA_SOLAR',
         'PLASMA_CYAN',
+        'PLASMA_EMERALD',
         'PLASMA_CRIMSON',
         'PLASMA_VIOLET',
+        'PLASMA_GOLD_NOVA',
         'PLASMA_PRISM'
       ];
     }
@@ -68,7 +75,9 @@ service cloud.firestore {
         'HUD_EMERALD',
         'HUD_CRIMSON',
         'HUD_CYBER',
-        'HUD_GOLD'
+        'HUD_ARCTIC',
+        'HUD_GOLD',
+        'HUD_OBSIDIAN'
       ];
     }
 
@@ -89,8 +98,8 @@ service cloud.firestore {
         'selectedLivery',
         'ownedPlanes',
         'selectedPlane',
-        'ownedFonts',
-        'selectedFont',
+        'ownedTopographies',
+        'selectedTopography',
         'ownedTrails',
         'selectedTrail',
         'ownedHudThemes',
@@ -99,6 +108,8 @@ service cloud.firestore {
         'upgradeShield',
         'upgradeMagnet',
         'upgradeHandling',
+        'hullIntegrity',
+        'repairAdsProgress',
         'claimedMissions',
         'dailyStreak',
         'lastDailyClaimDate',
@@ -124,8 +135,8 @@ service cloud.firestore {
         'selectedLivery',
         'ownedPlanes',
         'selectedPlane',
-        'ownedFonts',
-        'selectedFont',
+        'ownedTopographies',
+        'selectedTopography',
         'ownedTrails',
         'selectedTrail',
         'ownedHudThemes',
@@ -134,6 +145,8 @@ service cloud.firestore {
         'upgradeShield',
         'upgradeMagnet',
         'upgradeHandling',
+        'hullIntegrity',
+        'repairAdsProgress',
         'claimedMissions',
         'dailyStreak',
         'lastDailyClaimDate',
@@ -173,23 +186,28 @@ service cloud.firestore {
       && data.ownedPlanes.hasOnly([
         'STRIKER_MK1',
         'VALKYRIE_DELTA',
+        'SCORPION_STING',
         'NEEDLE_X9',
         'TITAN_GUNSHIP',
-        'SERAPH_SOLAR'
+        'PHANTOM_MANTA',
+        'SERAPH_SOLAR',
+        'APEX_VALHALLA'
       ])
       && isAllowedPlane(data.selectedPlane)
-      && data.ownedFonts is list
-      && data.ownedFonts.size() >= 1
-      && data.ownedFonts.size() <= 12
-      && data.ownedFonts.hasOnly([
-        'OXANIUM_STD',
-        'ORBITRON_CHROME',
-        'AUDIOWIDE_NEON',
-        'SYNE_AVANT',
-        'PRESS_START_RETRO',
-        'CINZEL_APEX'
+      && data.ownedTopographies is list
+      && data.ownedTopographies.size() >= 1
+      && data.ownedTopographies.size() <= 12
+      && data.ownedTopographies.hasOnly([
+        'RED_MESA',
+        'COBALT_DUNES',
+        'DUSK_BADLANDS',
+        'EMERALD_STEPPE',
+        'GLACIAL_FJORD',
+        'OBSIDIAN_CALDERA',
+        'MARS_VALLES',
+        'NEBULA_CITADEL'
       ])
-      && isAllowedFont(data.selectedFont)
+      && isAllowedTopography(data.selectedTopography)
       && data.ownedTrails is list
       && data.ownedTrails.size() >= 1
       && data.ownedTrails.size() <= 12
@@ -197,8 +215,10 @@ service cloud.firestore {
         'LIVERY_DEFAULT',
         'PLASMA_SOLAR',
         'PLASMA_CYAN',
+        'PLASMA_EMERALD',
         'PLASMA_CRIMSON',
         'PLASMA_VIOLET',
+        'PLASMA_GOLD_NOVA',
         'PLASMA_PRISM'
       ])
       && isAllowedTrail(data.selectedTrail)
@@ -210,13 +230,17 @@ service cloud.firestore {
         'HUD_EMERALD',
         'HUD_CRIMSON',
         'HUD_CYBER',
-        'HUD_GOLD'
+        'HUD_ARCTIC',
+        'HUD_GOLD',
+        'HUD_OBSIDIAN'
       ])
       && isAllowedHudTheme(data.selectedHudTheme)
       && isBoundedInt(data.upgradeNitro, 0, 5)
       && isBoundedInt(data.upgradeShield, 0, 3)
       && isBoundedInt(data.upgradeMagnet, 0, 5)
       && isBoundedInt(data.upgradeHandling, 0, 5)
+      && isBoundedInt(data.hullIntegrity, 0, 100)
+      && isBoundedInt(data.repairAdsProgress, 0, 3)
       && data.claimedMissions is list
       && data.claimedMissions.size() <= 40
       && (data.claimedMissions.size() == 0 || data.claimedMissions[0] is string)
@@ -226,44 +250,6 @@ service cloud.firestore {
       && isBoundedInt(data.dailyRings, 0, 100000)
       && isBoundedInt(data.dailyNearMisses, 0, 100000)
       && isBoundedInt(data.dailyDistance, 0, 10000000)
-      && data.updatedAt is int && data.updatedAt >= 0;
-    }
-
-    function isValidLeaderboardEntry(data, uid) {
-      return data.keys().hasAll([
-        'uid',
-        'pilotName',
-        'score',
-        'distance',
-        'peakSpeedKmh',
-        'ringsPassed',
-        'nearMisses',
-        'livery',
-        'hasSolarPass',
-        'updatedAt'
-      ])
-      && data.keys().hasOnly([
-        'uid',
-        'pilotName',
-        'score',
-        'distance',
-        'peakSpeedKmh',
-        'ringsPassed',
-        'nearMisses',
-        'livery',
-        'hasSolarPass',
-        'updatedAt'
-      ])
-      && data.uid == uid
-      && data.uid == request.auth.uid
-      && data.pilotName is string && data.pilotName.size() >= 1 && data.pilotName.size() <= 28
-      && isBoundedInt(data.score, 0, 100000000)
-      && isBoundedInt(data.distance, 0, 10000000)
-      && isBoundedInt(data.peakSpeedKmh, 0, 2000)
-      && isBoundedInt(data.ringsPassed, 0, 100000)
-      && isBoundedInt(data.nearMisses, 0, 100000)
-      && isAllowedLivery(data.livery)
-      && data.hasSolarPass is bool
       && data.updatedAt is int && data.updatedAt >= 0;
     }
 
@@ -289,8 +275,8 @@ service cloud.firestore {
       && data.uid == uid
       && data.uid == request.auth.uid
       && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 48
-      && data.mode is string && data.mode in ['stripe', 'sandbox', 'rewarded']
-      && isBoundedInt(data.creditsGranted, 0, 100000)
+      && data.mode is string && data.mode in ['stripe', 'rewarded']
+      && isBoundedInt(data.creditsGranted, 0, 250000)
       && isBoundedInt(data.amountCents, 0, 100000)
       && data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128
       && data.createdAt is int && data.createdAt >= 0;
@@ -324,19 +310,6 @@ service cloud.firestore {
           && isValidPurchaseRecord(request.resource.data, uid);
         allow update, delete: if false;
       }
-    }
-
-    // Public global leaderboard (no PII, one best-run doc per pilot)
-    match /leaderboard/{uid} {
-      allow get: if isValidId(uid);
-      allow list: if request.query.limit <= 50;
-      allow create: if isValidId(uid) && isOwner(uid) && isValidLeaderboardEntry(request.resource.data, uid);
-      allow update: if isValidId(uid)
-        && isOwner(uid)
-        && request.resource.data.uid == resource.data.uid
-        && request.resource.data.score >= resource.data.score
-        && isValidLeaderboardEntry(request.resource.data, uid);
-      allow delete: if isValidId(uid) && isOwner(uid);
     }
 
     // Default deny all other paths

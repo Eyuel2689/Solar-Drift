@@ -8,33 +8,27 @@ import {
   User,
 } from 'firebase/auth';
 import {
-  collection,
   doc,
   getDoc,
   getDocFromServer,
-  getDocs,
   getFirestore,
-  limit,
-  orderBy,
-  query,
   setDoc,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   createDefaultProfile,
-  LeaderboardEntry,
   normalizeDailyCounters,
   PlayerProfile,
   PurchaseRecord,
   sanitizeCallsign,
 } from './economy';
 import {
-  FONT_PACK_ORDER,
-  FontPackId,
   HUD_THEME_ORDER,
   HudThemeId,
   PLANE_ORDER,
   PlaneId,
+  TOPOGRAPHY_ORDER,
+  TopographyId,
   TRAIL_ORDER,
   TrailId,
 } from './premium';
@@ -132,7 +126,7 @@ const VALID_LIVERIES = new Set<LiveryId>([
 ]);
 
 const VALID_PLANES = new Set<PlaneId>(PLANE_ORDER);
-const VALID_FONTS = new Set<FontPackId>(FONT_PACK_ORDER);
+const VALID_TOPOGRAPHIES = new Set<TopographyId>(TOPOGRAPHY_ORDER);
 const VALID_TRAILS = new Set<TrailId>(TRAIL_ORDER);
 const VALID_HUD_THEMES = new Set<HudThemeId>(HUD_THEME_ORDER);
 
@@ -161,16 +155,16 @@ function toStrictProfileDoc(profile: PlayerProfile, uid: string): PlayerProfile 
     ? normalized.selectedPlane
     : 'STRIKER_MK1';
 
-  const ownedFonts = Array.from(
+  const ownedTopographies = Array.from(
     new Set(
-      ['OXANIUM_STD', ...(normalized.ownedFonts || [])].filter((f) =>
-        VALID_FONTS.has(f as FontPackId)
+      ['RED_MESA', ...(normalized.ownedTopographies || [])].filter((t) =>
+        VALID_TOPOGRAPHIES.has(t as TopographyId)
       )
     )
-  ).slice(0, 12) as FontPackId[];
-  const selectedFont: FontPackId = ownedFonts.includes(normalized.selectedFont)
-    ? normalized.selectedFont
-    : 'OXANIUM_STD';
+  ).slice(0, 12) as TopographyId[];
+  const selectedTopography: TopographyId = ownedTopographies.includes(normalized.selectedTopography)
+    ? normalized.selectedTopography
+    : 'RED_MESA';
 
   const ownedTrails = Array.from(
     new Set(
@@ -210,8 +204,8 @@ function toStrictProfileDoc(profile: PlayerProfile, uid: string): PlayerProfile 
     selectedLivery: selected,
     ownedPlanes,
     selectedPlane,
-    ownedFonts,
-    selectedFont,
+    ownedTopographies,
+    selectedTopography,
     ownedTrails,
     selectedTrail,
     ownedHudThemes,
@@ -220,6 +214,14 @@ function toStrictProfileDoc(profile: PlayerProfile, uid: string): PlayerProfile 
     upgradeShield: Math.max(0, Math.min(3, Math.round(normalized.upgradeShield))),
     upgradeMagnet: Math.max(0, Math.min(5, Math.round(normalized.upgradeMagnet))),
     upgradeHandling: Math.max(0, Math.min(5, Math.round(normalized.upgradeHandling))),
+    hullIntegrity: Math.max(
+      0,
+      Math.min(100, Math.round(typeof normalized.hullIntegrity === 'number' ? normalized.hullIntegrity : 100))
+    ),
+    repairAdsProgress: Math.max(
+      0,
+      Math.min(3, Math.round(typeof normalized.repairAdsProgress === 'number' ? normalized.repairAdsProgress : 0))
+    ),
     claimedMissions: normalized.claimedMissions
       .filter((id) => typeof id === 'string' && id.length > 0)
       .slice(0, 40),
@@ -254,9 +256,12 @@ export async function loadOrCreateCloudProfile(
           ownedPlanes: Array.from(
             new Set([...(cloud.ownedPlanes || []), ...(guestFallback.ownedPlanes || [])])
           ) as PlaneId[],
-          ownedFonts: Array.from(
-            new Set([...(cloud.ownedFonts || []), ...(guestFallback.ownedFonts || [])])
-          ) as FontPackId[],
+          ownedTopographies: Array.from(
+            new Set([
+              ...(cloud.ownedTopographies || []),
+              ...(guestFallback.ownedTopographies || []),
+            ])
+          ) as TopographyId[],
           ownedTrails: Array.from(
             new Set([...(cloud.ownedTrails || []), ...(guestFallback.ownedTrails || [])])
           ) as TrailId[],
@@ -301,51 +306,6 @@ export async function saveCloudProfile(profile: PlayerProfile): Promise<PlayerPr
   }
 }
 
-export async function fetchGlobalLeaderboard(maxRows = 25): Promise<LeaderboardEntry[]> {
-  const path = 'leaderboard';
-  try {
-    const q = query(
-      collection(db, 'leaderboard'),
-      orderBy('score', 'desc'),
-      limit(Math.min(50, maxRows))
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => d.data() as LeaderboardEntry);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function submitLeaderboardBest(entry: Omit<LeaderboardEntry, 'uid' | 'updatedAt'>) {
-  const uid = auth.currentUser?.uid;
-  if (!uid || entry.score <= 0) return;
-  const path = `leaderboard/${uid}`;
-  const ref = doc(db, 'leaderboard', uid);
-  try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      const prev = existing.data() as LeaderboardEntry;
-      if (prev.score >= Math.round(entry.score)) return;
-    }
-
-    const payload: LeaderboardEntry = {
-      uid,
-      pilotName: sanitizeCallsign(entry.pilotName),
-      score: Math.max(0, Math.min(100000000, Math.round(entry.score))),
-      distance: Math.max(0, Math.min(10000000, Math.round(entry.distance))),
-      peakSpeedKmh: Math.max(0, Math.min(2000, Math.round(entry.peakSpeedKmh))),
-      ringsPassed: Math.max(0, Math.min(100000, Math.round(entry.ringsPassed))),
-      nearMisses: Math.max(0, Math.min(100000, Math.round(entry.nearMisses))),
-      livery: VALID_LIVERIES.has(entry.livery) ? entry.livery : 'ALPINE_WHITE',
-      hasSolarPass: Boolean(entry.hasSolarPass),
-      updatedAt: Math.round(Date.now()),
-    };
-    await setDoc(ref, payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
 export async function recordCloudPurchase(
   record: Omit<PurchaseRecord, 'uid' | 'createdAt'>
 ): Promise<void> {
@@ -357,7 +317,7 @@ export async function recordCloudPurchase(
     uid,
     productId: record.productId.slice(0, 48),
     mode: record.mode,
-    creditsGranted: Math.max(0, Math.min(100000, Math.round(record.creditsGranted))),
+    creditsGranted: Math.max(0, Math.min(250000, Math.round(record.creditsGranted))),
     amountCents: Math.max(0, Math.min(100000, Math.round(record.amountCents))),
     sessionId: record.sessionId.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128) || purchaseId,
     createdAt: Math.round(Date.now()),

@@ -6,12 +6,6 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
-:root {
-  --active-font-display: "Oxanium", ui-sans-serif, system-ui, sans-serif;
-  --active-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --active-display-tracking: -0.02em;
-}
-
 @layer base {
   html,
   body,
@@ -30,12 +24,12 @@
   h2,
   h3,
   .font-display {
-    font-family: var(--active-font-display);
-    letter-spacing: var(--active-display-tracking);
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   .font-mono {
-    font-family: var(--active-font-mono);
+    font-family: var(--font-mono);
   }
 }
 

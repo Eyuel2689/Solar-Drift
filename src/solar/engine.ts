@@ -2,7 +2,17 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SolarAudioEngine } from './audio';
 import { buildHovercraft, HovercraftRig } from './craft';
-import { PLANE_PRESETS, PlaneId, TRAIL_PRESETS, TrailId } from './premium';
+import {
+  computeLoadoutBonuses,
+  HudThemeId,
+  LoadoutBonuses,
+  PlaneId,
+  TOPOGRAPHY_PRESETS,
+  TopographyId,
+  TRAIL_PRESETS,
+  TrailId,
+} from './premium';
+import { HULL_DAMAGED_THRESHOLD } from './economy';
 import {
   createContactShadowTexture,
   createDesertFloorTexture,
@@ -18,6 +28,7 @@ import {
   CalloutEvent,
   CameraMode,
   CraftUpgrades,
+  GAME_MODE_SPECS,
   GameMode,
   GameState,
   HudState,
@@ -89,6 +100,8 @@ export class SolarDriftEngine {
     BiomeId,
     THREE.CanvasTexture
   >;
+  private topoSkyTextures: Partial<Record<TopographyId, THREE.CanvasTexture>> = {};
+  private rockMat!: THREE.MeshStandardMaterial;
 
   // Moving scrolling textures & scenery
   private trackTex!: THREE.CanvasTexture;
@@ -121,11 +134,22 @@ export class SolarDriftEngine {
   // Game state
   private gameState: GameState = 'TITLE';
   private biome: BiomeId = 'GOLDEN_MESA';
+  private topographyId: TopographyId = 'RED_MESA';
+  private useCustomTopography = false;
   private autoBiome = true;
   private livery: LiveryId = 'ALPINE_WHITE';
   private planeId: PlaneId = 'STRIKER_MK1';
   private trailId: TrailId = 'LIVERY_DEFAULT';
+  private hudThemeId: HudThemeId = 'HUD_AMBER';
   private cameraMode: CameraMode = 'CHASE';
+  private bonuses: LoadoutBonuses = computeLoadoutBonuses({
+    planeId: 'STRIKER_MK1',
+    topographyId: 'RED_MESA',
+    trailId: 'LIVERY_DEFAULT',
+    hudThemeId: 'HUD_AMBER',
+    upgrades: { nitro: 0, shield: 0, magnet: 0, handling: 0 },
+    hasSolarPass: false,
+  });
 
   private score = 0;
   private highScore = 0;
@@ -136,17 +160,21 @@ export class SolarDriftEngine {
   private isBoosting = false;
   private shields = 3;
   private maxShields = 3;
+  private shieldRegenTimer = 0;
+  private hullIntegrity = 100;
+  private impactsTaken = 0;
   private upgrades: CraftUpgrades = { nitro: 0, shield: 0, magnet: 0, handling: 0 };
   private hasSolarPass = false;
   private combo = 1;
   private maxCombo = 1;
   private comboTimer = 0; // seconds remaining
-  private readonly maxComboTime = 4.6;
+  private maxComboTime = 4.6;
   private ringsPassed = 0;
   private nearMisses = 0;
   private shardsCollected = 0;
   private creditsEarnedRun = 0;
   private reviveUsedThisRun = false;
+  private freeRevivesRemaining = 0;
   private runReported = false;
   private gameMode: GameMode = 'ENDLESS';
   private timeRemaining = 90;
@@ -403,12 +431,12 @@ export class SolarDriftEngine {
 
     // Instanced flanking desert boulders (80 rocks along track shoulders)
     const rockGeo = new THREE.DodecahedronGeometry(0.9, 0);
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0xa65836,
+    this.rockMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
       roughness: 0.92,
       metalness: 0.02,
     });
-    this.rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, 80);
+    this.rockMesh = new THREE.InstancedMesh(rockGeo, this.rockMat, 80);
     this.rockMesh.frustumCulled = false;
     const rockTint = new THREE.Color();
     for (let i = 0; i < 80; i++) {
@@ -658,22 +686,50 @@ export class SolarDriftEngine {
     this.emitHud();
   }
 
+  private refreshBonuses() {
+    this.bonuses = computeLoadoutBonuses({
+      planeId: this.planeId,
+      topographyId: this.topographyId,
+      trailId: this.trailId,
+      hudThemeId: this.hudThemeId,
+      upgrades: this.upgrades,
+      hasSolarPass: this.hasSolarPass,
+    });
+    this.maxShields = this.bonuses.maxShields;
+    this.maxComboTime = this.bonuses.comboHoldSec;
+  }
+
   public startRun(options?: { mode?: GameMode; overdrive?: boolean }) {
     if (options?.mode) {
       this.gameMode = options.mode;
     }
-    const useOverdrive = Boolean(options?.overdrive);
+    this.refreshBonuses();
+    const adOverdrive = Boolean(options?.overdrive);
+    const launchOverdriveSec = Math.max(
+      adOverdrive ? 9.0 : 0,
+      this.bonuses.startOverdriveSec
+    );
+    const hasLaunchOverdrive = launchOverdriveSec > 0;
     this.audio.unlock();
     this.audio.setActive(true);
     this.gameState = 'PLAYING';
     this.score = 0;
     this.distance = 0;
-    this.speed = this.gameMode === 'HYPER_MACH' ? 92 : 62;
+    const baseStart =
+      this.gameMode === 'APEX_OVERDRIVE'
+        ? 108
+        : this.gameMode === 'HYPER_MACH'
+          ? 92
+          : 62;
+    this.speed = baseStart * this.bonuses.cruiseSpeedMult;
     this.peakSpeedKmh = Math.round(this.speed * 5.05);
-    this.boost = useOverdrive ? 100 : 70;
-    this.isBoosting = useOverdrive;
-    this.maxShields = 3 + this.upgrades.shield + PLANE_PRESETS[this.planeId].bonusShields;
-    this.shields = this.maxShields;
+    this.boost = hasLaunchOverdrive ? 100 : 70;
+    this.isBoosting = hasLaunchOverdrive;
+    const isDamaged = this.hullIntegrity < HULL_DAMAGED_THRESHOLD;
+    this.maxShields = this.bonuses.maxShields;
+    this.shields = isDamaged ? Math.max(1, this.maxShields - 1) : this.maxShields;
+    this.shieldRegenTimer = 0;
+    this.impactsTaken = 0;
     this.combo = 1;
     this.maxCombo = 1;
     this.comboTimer = 0;
@@ -682,9 +738,10 @@ export class SolarDriftEngine {
     this.shardsCollected = 0;
     this.creditsEarnedRun = 0;
     this.reviveUsedThisRun = false;
+    this.freeRevivesRemaining = this.bonuses.freeRevivesPerRun;
     this.runReported = false;
     this.timeRemaining = 90;
-    this.overdriveTimer = useOverdrive ? 9.0 : 0;
+    this.overdriveTimer = launchOverdriveSec;
     this.endReason = null;
     this.sector = 1;
 
@@ -696,14 +753,20 @@ export class SolarDriftEngine {
     this.airTime = 0;
     this.shipRoll = 0;
     this.shipPitch = 0;
-    this.invulnTimer = useOverdrive ? 9.0 : 0;
+    this.invulnTimer = launchOverdriveSec;
     this.shakeMag = 0;
     this.hitFlash = 0;
     this.pointerTargetX = null;
 
-    if (useOverdrive) {
+    if (hasLaunchOverdrive) {
       this.audio.playShieldRepair();
-      this.emitCallout('OVERDRIVE LAUNCH', '9s SHIELD & FULL NITRO', 'amber');
+      this.emitCallout(
+        adOverdrive ? 'OVERDRIVE LAUNCH' : 'PREMIUM OVERDRIVE',
+        `${Math.round(launchOverdriveSec)}s SHIELD & FULL NITRO`,
+        'amber'
+      );
+    } else if (isDamaged) {
+      this.emitCallout('HULL DAMAGED', '-1 SHIELD · -8% SPEED', 'rose');
     }
 
     this.clearEntities();
@@ -747,10 +810,35 @@ export class SolarDriftEngine {
 
   public setBiome(biome: BiomeId, manual = true) {
     this.biome = biome;
-    if (manual) this.autoBiome = false;
+    if (manual) {
+      this.autoBiome = false;
+      this.useCustomTopography = false;
+    }
+    if (!this.useCustomTopography) {
+      const skyMat = this.skyMesh.material as THREE.MeshBasicMaterial;
+      skyMat.map = this.skyTextures[biome];
+      skyMat.needsUpdate = true;
+    }
+    this.emitHud();
+  }
+
+  public setTopography(topographyId: TopographyId) {
+    this.topographyId = topographyId;
+    this.useCustomTopography = topographyId !== 'RED_MESA';
+    const preset = TOPOGRAPHY_PRESETS[topographyId];
+    if (!this.topoSkyTextures[topographyId]) {
+      this.topoSkyTextures[topographyId] = createSkyTexture(preset);
+    }
     const skyMat = this.skyMesh.material as THREE.MeshBasicMaterial;
-    skyMat.map = this.skyTextures[biome];
+    skyMat.map = this.useCustomTopography
+      ? this.topoSkyTextures[topographyId]!
+      : this.skyTextures[this.biome];
     skyMat.needsUpdate = true;
+
+    for (const arch of this.arches) {
+      arch.visible = preset.archVisible;
+    }
+    this.refreshBonuses();
     this.emitHud();
   }
 
@@ -763,9 +851,12 @@ export class SolarDriftEngine {
   public setPlane(planeId: PlaneId) {
     this.planeId = planeId;
     this.craft.setPlane(planeId);
-    this.maxShields = 3 + this.upgrades.shield + PLANE_PRESETS[planeId].bonusShields;
+    this.refreshBonuses();
     if (this.gameState === 'TITLE') {
-      this.shields = this.maxShields;
+      this.shields =
+        this.hullIntegrity < HULL_DAMAGED_THRESHOLD
+          ? Math.max(1, this.maxShields - 1)
+          : this.maxShields;
     }
     this.emitHud();
   }
@@ -773,6 +864,14 @@ export class SolarDriftEngine {
   public setTrail(trailId: TrailId) {
     this.trailId = trailId;
     this.craft.applyTrail(TRAIL_PRESETS[trailId]);
+    this.refreshBonuses();
+    this.emitHud();
+  }
+
+  public setHudTheme(hudThemeId: HudThemeId) {
+    this.hudThemeId = hudThemeId;
+    this.refreshBonuses();
+    this.emitHud();
   }
 
   public setCameraMode(mode: CameraMode) {
@@ -780,12 +879,23 @@ export class SolarDriftEngine {
     this.emitHud();
   }
 
-  public setPlayerLoadout(upgrades: CraftUpgrades, hasSolarPass: boolean, highScore?: number) {
+  public setPlayerLoadout(
+    upgrades: CraftUpgrades,
+    hasSolarPass: boolean,
+    highScore?: number,
+    hullIntegrity?: number
+  ) {
     this.upgrades = { ...upgrades };
     this.hasSolarPass = hasSolarPass;
-    this.maxShields = 3 + upgrades.shield + PLANE_PRESETS[this.planeId].bonusShields;
+    if (typeof hullIntegrity === 'number' && Number.isFinite(hullIntegrity)) {
+      this.hullIntegrity = Math.max(0, Math.min(100, Math.round(hullIntegrity)));
+    }
+    this.refreshBonuses();
     if (this.gameState === 'TITLE') {
-      this.shields = this.maxShields;
+      this.shields =
+        this.hullIntegrity < HULL_DAMAGED_THRESHOLD
+          ? Math.max(1, this.maxShields - 1)
+          : this.maxShields;
     }
     if (typeof highScore === 'number' && highScore > this.highScore) {
       this.highScore = highScore;
@@ -804,17 +914,23 @@ export class SolarDriftEngine {
 
   private keyboardBlocked = false;
 
-  public reviveRun() {
-    if (this.gameState !== 'GAME_OVER' || this.reviveUsedThisRun) return;
-    this.reviveUsedThisRun = true;
+  public reviveRun(consumeFree = false) {
+    if (this.gameState !== 'GAME_OVER') return;
+    if (consumeFree) {
+      if (this.freeRevivesRemaining <= 0) return;
+      this.freeRevivesRemaining -= 1;
+    } else {
+      if (this.reviveUsedThisRun) return;
+      this.reviveUsedThisRun = true;
+    }
     this.runReported = false;
     this.endReason = null;
-    this.shields = Math.min(this.maxShields, 2);
+    this.shields = Math.min(this.maxShields, Math.max(2, Math.ceil(this.maxShields * 0.5)));
     if (this.gameMode === 'SOLAR_RUSH' && this.timeRemaining <= 5) {
       this.timeRemaining = 25;
     }
-    this.boost = Math.max(this.boost, 70);
-    this.invulnTimer = 2.6;
+    this.boost = Math.max(this.boost, 85);
+    this.invulnTimer = 3.0;
     this.hitFlash = 0;
     this.shipY = 0;
     this.shipVy = 0;
@@ -839,18 +955,32 @@ export class SolarDriftEngine {
     this.audio.playShieldRepair();
     this.gameState = 'PLAYING';
     this.lastTime = performance.now();
-    this.emitCallout('SHIELDS REBOOTED', '+2 SHIELDS', 'emerald');
+    this.emitCallout('SHIELDS REBOOTED', `+${this.shields} SHIELDS`, 'emerald');
     this.emitHud();
   }
 
   public flushRunReport(extraMultiplier = 1) {
     if (this.runReported || this.score <= 0) return;
     this.runReported = true;
-    const modeMult =
-      this.gameMode === 'HYPER_MACH' ? 1.5 : this.gameMode === 'SOLAR_RUSH' ? 1.25 : 1.0;
-    const distBonus = Math.floor(this.distance / 150) * (this.hasSolarPass ? 2 : 1);
-    const totalCredits = Math.round((this.creditsEarnedRun + distBonus) * modeMult * extraMultiplier);
+    const modeSpec = GAME_MODE_SPECS[this.gameMode];
+    const distBonus = Math.floor(this.distance / 150);
+    const totalCredits = Math.round(
+      (this.creditsEarnedRun + distBonus * this.bonuses.creditMult) *
+        modeSpec.creditMultiplier *
+        extraMultiplier
+    );
     this.creditsEarnedRun = totalCredits;
+
+    // Realistic hull wear mitigated by Shield upgrades, premium aircraft armor, cryo/rift topography & VIP pass
+    const perHitWear = Math.max(8, 15 - this.upgrades.shield * 2);
+    const baseWear = this.distance > 120 ? 14 : 6;
+    const sectorWear = Math.max(0, this.sector - 1) * 4;
+    const rawDamage = baseWear + sectorWear + this.impactsTaken * perHitWear;
+    const hullDamage = Math.min(
+      75,
+      Math.max(3, Math.round(rawDamage * this.bonuses.hullWearMult))
+    );
+
     this.onRunComplete?.({
       score: Math.floor(this.score),
       distance: Math.floor(this.distance),
@@ -859,6 +989,8 @@ export class SolarDriftEngine {
       nearMisses: this.nearMisses,
       shardsCollected: this.shardsCollected,
       creditsEarned: totalCredits,
+      hullDamage,
+      impactsTaken: this.impactsTaken,
       livery: this.livery,
     });
     this.emitHud();
@@ -987,20 +1119,21 @@ export class SolarDriftEngine {
   private step(dt: number) {
     this.elapsed += dt;
 
-    // Smoothly interpolate biome colors & lights
-    const preset = BIOME_PRESETS[this.biome];
-    const colorLerp = 1 - Math.exp(-2.2 * dt);
+    // Smoothly interpolate active Topography (or cycling Biome) colors, lights & mesa relief
+    const topo = TOPOGRAPHY_PRESETS[this.topographyId];
+    const preset = this.useCustomTopography ? topo : BIOME_PRESETS[this.biome];
+    const colorLerp = 1 - Math.exp(-2.6 * dt);
     _targetColor.setHex(preset.fogColor);
     this.fog.color.lerp(_targetColor, colorLerp);
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.lerp(_targetColor, colorLerp);
     }
-    this.fog.density = THREE.MathUtils.damp(this.fog.density, preset.fogDensity, 2.2, dt);
+    this.fog.density = THREE.MathUtils.damp(this.fog.density, preset.fogDensity, 2.4, dt);
     this.keyLight.color.lerp(_targetColor.setHex(preset.keyLightColor), colorLerp);
     this.keyLight.intensity = THREE.MathUtils.damp(
       this.keyLight.intensity,
       preset.keyLightIntensity,
-      2.2,
+      2.4,
       dt
     );
     this.hemiLight.color.lerp(_targetColor.setHex(preset.hemiSkyColor), colorLerp);
@@ -1008,12 +1141,29 @@ export class SolarDriftEngine {
     this.hemiLight.intensity = THREE.MathUtils.damp(
       this.hemiLight.intensity,
       preset.hemiIntensity,
-      2.2,
+      2.4,
       dt
     );
     this.rimLight.color.lerp(_targetColor.setHex(preset.rimLightColor), colorLerp);
     this.desertMat.color.lerp(_targetColor.setHex(preset.sandTint), colorLerp);
     this.worldMats.ringGlow.color.lerp(_targetColor.setHex(preset.ringColor), colorLerp);
+
+    const targetMesaTint = this.useCustomTopography ? topo.mesaTint : 0xffffff;
+    const targetRockTint = this.useCustomTopography ? topo.rockTint : 0x5c3024;
+    const targetBoulderTint = this.useCustomTopography ? topo.rockTint : 0xd99b7c;
+    this.worldMats.sandstone.color.lerp(_targetColor.setHex(targetMesaTint), colorLerp);
+    this.worldMats.darkRock.color.lerp(_targetColor.setHex(targetRockTint), colorLerp);
+    this.rockMat.color.lerp(_targetColor.setHex(targetBoulderTint), colorLerp);
+
+    const targetHeightScale = this.useCustomTopography ? topo.mesaHeightScale : 1.0;
+    for (let i = 0; i < this.mesas.length; i++) {
+      this.mesas[i].scale.y = THREE.MathUtils.damp(
+        this.mesas[i].scale.y,
+        targetHeightScale,
+        3.2,
+        dt
+      );
+    }
 
     if (this.gameState === 'PAUSED') {
       return;
@@ -1088,8 +1238,22 @@ export class SolarDriftEngine {
       this.boost = 100;
     }
 
-    const drainRate = 26 * Math.max(0.55, 1 - this.upgrades.nitro * 0.07);
-    const rechargeRate = 5.2 + this.upgrades.nitro * 0.65;
+    // Auto-shield regeneration on Mythic flagship aircraft (e.g. Apex Valhalla)
+    if (this.bonuses.shieldRegenSec > 0 && this.shields < this.maxShields) {
+      this.shieldRegenTimer += dt;
+      if (this.shieldRegenTimer >= this.bonuses.shieldRegenSec) {
+        this.shieldRegenTimer = 0;
+        this.shields = Math.min(this.maxShields, this.shields + 1);
+        this.audio.playShieldRepair();
+        this.spawnBurst(this.shipX, this.shipY + 1.4, 0, 0x34d399, 14, 12);
+        this.emitCallout('AUTO-SHIELD REGEN', '+1 SHIELD', 'emerald');
+      }
+    } else {
+      this.shieldRegenTimer = 0;
+    }
+
+    const drainRate = 26 * this.bonuses.nitroDrainMult;
+    const rechargeRate = 5.2 * this.bonuses.nitroRechargeMult;
     if ((wantBoost && this.boost > 2) || this.overdriveTimer > 0) {
       this.isBoosting = true;
       if (this.overdriveTimer <= 0) {
@@ -1100,15 +1264,26 @@ export class SolarDriftEngine {
       this.boost = Math.min(100, this.boost + dt * rechargeRate);
     }
 
-    // Smooth speed progression + boost surge scaled by GameMode & Nitro Core upgrade
-    const startSpeed = this.gameMode === 'HYPER_MACH' ? 92 : 62;
-    const maxCruise = this.gameMode === 'HYPER_MACH' ? 128 : 108;
-    const baseTargetSpeed = Math.min(maxCruise, startSpeed + this.distance * 0.0115);
-    const planeSpec = PLANE_PRESETS[this.planeId];
+    // Smooth speed progression + boost surge scaled by GameMode, Aircraft, Trail & Nitro Core
+    const startSpeed =
+      this.gameMode === 'APEX_OVERDRIVE'
+        ? 108
+        : this.gameMode === 'HYPER_MACH'
+          ? 92
+          : 62;
+    const maxCruise =
+      this.gameMode === 'APEX_OVERDRIVE'
+        ? 148
+        : this.gameMode === 'HYPER_MACH'
+          ? 128
+          : 108;
+    const baseTargetSpeed =
+      Math.min(maxCruise, startSpeed + this.distance * 0.0115) * this.bonuses.cruiseSpeedMult;
+    const hullSpeedMult = this.hullIntegrity < HULL_DAMAGED_THRESHOLD ? 0.92 : 1.0;
     const boostMult =
-      (1.42 + this.upgrades.nitro * 0.04 + planeSpec.bonusNitroSurge) *
-      (this.overdriveTimer > 0 ? 1.1 : 1.0);
-    const targetSpeed = this.isBoosting ? baseTargetSpeed * boostMult : baseTargetSpeed;
+      (1.42 + this.bonuses.nitroSurgeBonus) * (this.overdriveTimer > 0 ? 1.1 : 1.0);
+    const targetSpeed =
+      (this.isBoosting ? baseTargetSpeed * boostMult : baseTargetSpeed) * hullSpeedMult;
     this.speed = THREE.MathUtils.damp(this.speed, targetSpeed, this.isBoosting ? 5.2 : 3.2, dt);
 
     const speedKmh = Math.round(this.speed * 5.05);
@@ -1116,16 +1291,19 @@ export class SolarDriftEngine {
 
     const dz = this.speed * dt;
     this.distance += dz * 0.65;
-    const modeScoreMult = this.gameMode === 'HYPER_MACH' ? 1.5 : this.gameMode === 'SOLAR_RUSH' ? 1.2 : 1.0;
-    this.score += dz * (this.isBoosting ? 1.85 : 1.0) * this.combo * modeScoreMult;
+    const modeScoreMult = GAME_MODE_SPECS[this.gameMode].scoreMultiplier;
+    this.score +=
+      dz * (this.isBoosting ? 1.85 : 1.0) * this.combo * modeScoreMult * this.bonuses.scoreMult;
 
     // Sector milestone check & optional auto-biome cycle
     const nextSector = 1 + Math.floor(this.distance / SECTOR_LENGTH);
     if (nextSector > this.sector) {
       this.sector = nextSector;
-      this.score += 500 * this.combo;
-      this.creditsEarnedRun += this.hasSolarPass ? 20 : 10;
-      this.emitCallout(`SECTOR ${this.sector}`, `+${500 * this.combo}`, 'cyan');
+      const sectorPts = Math.round(500 * this.combo * this.bonuses.scoreMult);
+      const sectorCredits = Math.max(10, Math.round(10 * this.bonuses.creditMult));
+      this.score += sectorPts;
+      this.creditsEarnedRun += sectorCredits;
+      this.emitCallout(`SECTOR ${this.sector}`, `+${sectorPts} · +${sectorCredits} SC`, 'cyan');
       this.audio.playShieldRepair();
       if (this.autoBiome) {
         const nextBiome = BIOME_ORDER[(this.sector - 1) % BIOME_ORDER.length];
@@ -1151,7 +1329,7 @@ export class SolarDriftEngine {
     if (this.keys.has('a') || this.keys.has('arrowleft')) steerInput -= 1;
     if (this.keys.has('d') || this.keys.has('arrowright')) steerInput += 1;
 
-    const handlingMult = 1 + this.upgrades.handling * 0.06 + PLANE_PRESETS[this.planeId].bonusHandling;
+    const handlingMult = 1 + this.bonuses.handlingBonus;
     if (this.pointerTargetX !== null && steerInput === 0) {
       const diff = this.pointerTargetX - this.shipX;
       const desiredVx = THREE.MathUtils.clamp(diff * 8.5 * handlingMult, -36 * handlingMult, 36 * handlingMult);
@@ -1215,9 +1393,9 @@ export class SolarDriftEngine {
     this.scrollWorld(dz);
     this.updateEntities(dt, dz);
 
-    // Spawn ahead continuously
+    // Spawn ahead continuously (steeper pacing in Sector 2+ rewards upgraded crafts)
     this.nextSpawnZ += dz;
-    const spacing = Math.max(38, 48 - this.distance * 0.0022);
+    const spacing = Math.max(33, 48 - this.distance * 0.0029);
     while (this.nextSpawnZ > -265) {
       this.nextSpawnZ -= spacing;
       this.spawnWave(this.nextSpawnZ);
@@ -1314,19 +1492,19 @@ export class SolarDriftEngine {
         );
       }
 
-      // Shard Magnet 3D attraction for golden shards & shield repair cells
+      // Shard Magnet 3D attraction (from Upgrade + Aircraft + HUD Avionics)
       if (
         !e.triggered &&
-        this.upgrades.magnet > 0 &&
+        this.bonuses.magnetRadius > 0 &&
         (e.kind === 'SHARD' || e.kind === 'SHIELD') &&
-        e.z > -18 &&
+        e.z > -20 &&
         e.z < 4
       ) {
-        const pullRadius = 2.8 + this.upgrades.magnet * 1.45;
+        const pullRadius = this.bonuses.magnetRadius;
         const dx = this.shipX - e.x;
         const dist = Math.hypot(dx, e.z * 0.45);
         if (dist < pullRadius) {
-          const pullStrength = 10 + this.upgrades.magnet * 3.2;
+          const pullStrength = 10 + pullRadius * 1.8;
           e.x = THREE.MathUtils.damp(e.x, this.shipX, pullStrength, dt);
           e.y = THREE.MathUtils.damp(e.y, shipAltCenter, pullStrength, dt);
         }
@@ -1353,7 +1531,7 @@ export class SolarDriftEngine {
         if (e.kind === 'RAMP') {
           if (absX < e.halfWidth + 0.3 && this.shipY < 1.2) {
             e.triggered = true;
-            this.shipVy = 15.8;
+            this.shipVy = 15.8 * this.bonuses.jumpBoostMult;
             this.shipY = 0.6;
             this.boost = Math.min(100, this.boost + 14);
             this.audio.playJump();
@@ -1366,9 +1544,13 @@ export class SolarDriftEngine {
             this.ringsPassed += 1;
             this.addCombo(1);
             const basePts = e.kind === 'AIR_RING' ? 350 : 200;
-            const pts = basePts * this.combo;
+            const pts = Math.round(basePts * this.combo * this.bonuses.scoreMult);
             this.score += pts;
-            const ringCredits = (e.kind === 'AIR_RING' ? 6 : 3) * (this.hasSolarPass ? 2 : 1);
+            const baseRingCredits = e.kind === 'AIR_RING' ? 6 : 3;
+            const ringCredits = Math.max(
+              baseRingCredits,
+              Math.round(baseRingCredits * this.bonuses.creditMult)
+            );
             this.creditsEarnedRun += ringCredits;
             const timeAdd =
               this.gameMode === 'SOLAR_RUSH' ? (e.kind === 'AIR_RING' ? 7 : 4) : 0;
@@ -1395,9 +1577,9 @@ export class SolarDriftEngine {
           if (absX < e.halfWidth + 0.6 && Math.abs(shipAltCenter - e.y) < 2.2) {
             e.triggered = true;
             this.shardsCollected += 1;
-            const pts = 75 * this.combo;
+            const pts = Math.round(75 * this.combo * this.bonuses.scoreMult);
             this.score += pts;
-            this.creditsEarnedRun += this.hasSolarPass ? 2 : 1;
+            this.creditsEarnedRun += Math.max(1, Math.round(1 * this.bonuses.creditMult));
             this.boost = Math.min(100, this.boost + 11);
             this.comboTimer = Math.max(this.comboTimer, this.maxComboTime * 0.75);
             this.audio.playShard();
@@ -1408,7 +1590,7 @@ export class SolarDriftEngine {
           if (absX < e.halfWidth + 0.6 && this.shipY < 3.0) {
             e.triggered = true;
             this.shields = Math.min(this.maxShields, this.shields + 1);
-            const pts = 250 * this.combo;
+            const pts = Math.round(250 * this.combo * this.bonuses.scoreMult);
             this.score += pts;
             this.audio.playShieldRepair();
             this.spawnBurst(e.x, 1.6, 0, 0x34d399, 18, 14);
@@ -1439,9 +1621,9 @@ export class SolarDriftEngine {
           e.nearMissed = true;
           this.nearMisses += 1;
           this.addCombo(1);
-          const pts = 150 * this.combo;
+          const pts = Math.round(150 * this.combo * this.bonuses.scoreMult);
           this.score += pts;
-          const nmCredits = this.hasSolarPass ? 4 : 2;
+          const nmCredits = Math.max(2, Math.round(2 * this.bonuses.creditMult));
           this.creditsEarnedRun += nmCredits;
           const nmTime = this.gameMode === 'SOLAR_RUSH' ? 2 : 0;
           if (nmTime > 0) this.timeRemaining = Math.min(120, this.timeRemaining + nmTime);
@@ -1466,6 +1648,7 @@ export class SolarDriftEngine {
 
   private handleImpact(e: TrackEntity) {
     this.shields -= 1;
+    this.impactsTaken += 1;
     this.combo = 1;
     this.comboTimer = 0;
     this.invulnTimer = 1.65 + this.upgrades.shield * 0.25;
@@ -1601,6 +1784,9 @@ export class SolarDriftEngine {
       shardsCollected: this.shardsCollected,
       creditsEarnedRun: this.creditsEarnedRun,
       reviveUsedThisRun: this.reviveUsedThisRun,
+      freeRevivesRemaining: this.freeRevivesRemaining,
+      powerRating: this.bonuses.powerRating,
+      creditMult: this.bonuses.creditMult,
       gameMode: this.gameMode,
       timeRemaining: Math.ceil(this.timeRemaining),
       overdriveTimer: this.overdriveTimer,
@@ -1642,6 +1828,7 @@ export class SolarDriftEngine {
     }
 
     Object.values(this.skyTextures).forEach((t) => t?.dispose());
+    Object.values(this.topoSkyTextures).forEach((t) => t?.dispose());
     this.trackTex?.dispose();
     this.desertTex?.dispose();
 

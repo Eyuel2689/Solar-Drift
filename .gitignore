@@ -10,6 +10,8 @@ coverage/
 # Android build outputs & signing secrets (never commit keystores)
 *.jks
 *.keystore
+keystore-backup/
+release-artifacts/
 android/.gradle/
 android/build/
 android/app/build/

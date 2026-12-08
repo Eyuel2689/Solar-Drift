@@ -2,7 +2,7 @@
   "entities": {
     "PlayerProfile": {
       "title": "PlayerProfile",
-      "description": "Persistent player wallet, craft upgrades, unlocked liveries, mission progress, and VIP Solar Pass entitlement.",
+      "description": "Persistent player wallet, craft upgrades, unlocked cosmetics/topographies, airframe hull state, mission progress, and VIP Solar Pass entitlement.",
       "type": "object",
       "properties": {
         "uid": {
@@ -12,7 +12,7 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Public pilot callsign displayed on the leaderboard.",
+          "description": "Pilot callsign.",
           "minLength": 1,
           "maxLength": 28
         },
@@ -70,13 +70,13 @@
           "description": "Currently equipped 3D aircraft model ID.",
           "maxLength": 32
         },
-        "ownedFonts": {
+        "ownedTopographies": {
           "type": "array",
-          "description": "List of unlocked premium typography font pack IDs (max 12)."
+          "description": "List of unlocked 3D landscape topography preset IDs (max 12)."
         },
-        "selectedFont": {
+        "selectedTopography": {
           "type": "string",
-          "description": "Currently equipped typography font pack ID.",
+          "description": "Currently equipped 3D landscape topography preset ID.",
           "maxLength": 32
         },
         "ownedTrails": {
@@ -112,6 +112,14 @@
         "upgradeHandling": {
           "type": "integer",
           "description": "Aero Thrusters upgrade level (0-5)."
+        },
+        "hullIntegrity": {
+          "type": "integer",
+          "description": "Current airframe hull integrity percentage (0-100)."
+        },
+        "repairAdsProgress": {
+          "type": "integer",
+          "description": "Rewarded ads watched toward current airframe repair (0-3)."
         },
         "claimedMissions": {
           "type": "array",
@@ -156,77 +164,26 @@
         "hasSolarPass",
         "ownedLiveries",
         "selectedLivery",
+        "ownedPlanes",
+        "selectedPlane",
+        "ownedTopographies",
+        "selectedTopography",
+        "ownedTrails",
+        "selectedTrail",
+        "ownedHudThemes",
+        "selectedHudTheme",
         "upgradeNitro",
         "upgradeShield",
         "upgradeMagnet",
         "upgradeHandling",
-        "updatedAt"
-      ]
-    },
-    "LeaderboardEntry": {
-      "title": "LeaderboardEntry",
-      "description": "Public high-score record per authenticated pilot (zero PII).",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Owner Firebase Auth UID.",
-          "maxLength": 128
-        },
-        "pilotName": {
-          "type": "string",
-          "description": "Sanitized pilot callsign.",
-          "minLength": 1,
-          "maxLength": 28
-        },
-        "score": {
-          "type": "integer",
-          "description": "Best run score."
-        },
-        "distance": {
-          "type": "integer",
-          "description": "Distance achieved in meters during best run."
-        },
-        "peakSpeedKmh": {
-          "type": "integer",
-          "description": "Peak speed in km/h."
-        },
-        "ringsPassed": {
-          "type": "integer",
-          "description": "Solar rings threaded during best run."
-        },
-        "nearMisses": {
-          "type": "integer",
-          "description": "Near misses during best run."
-        },
-        "livery": {
-          "type": "string",
-          "description": "Craft livery ID used on best run.",
-          "maxLength": 32
-        },
-        "hasSolarPass": {
-          "type": "boolean",
-          "description": "VIP badge indicator."
-        },
-        "updatedAt": {
-          "type": "integer",
-          "description": "Unix epoch ms timestamp."
-        }
-      },
-      "required": [
-        "uid",
-        "pilotName",
-        "score",
-        "distance",
-        "peakSpeedKmh",
-        "livery",
-        "hasSolarPass",
+        "hullIntegrity",
+        "repairAdsProgress",
         "updatedAt"
       ]
     },
     "PurchaseRecord": {
       "title": "PurchaseRecord",
-      "description": "Audit ledger entry for store packs, Solar Pass, and sandbox test unlocks.",
+      "description": "Audit ledger entry for verified store purchases, Solar Pass, and rewarded ad payouts.",
       "type": "object",
       "properties": {
         "uid": {
@@ -241,8 +198,8 @@
         },
         "mode": {
           "type": "string",
-          "description": "Fulfillment mode (stripe, sandbox, rewarded).",
-          "enum": ["stripe", "sandbox", "rewarded"]
+          "description": "Fulfillment mode (stripe or rewarded).",
+          "enum": ["stripe", "rewarded"]
         },
         "creditsGranted": {
           "type": "integer",
@@ -250,7 +207,7 @@
         },
         "amountCents": {
           "type": "integer",
-          "description": "Price in USD cents (0 for sandbox/rewarded)."
+          "description": "Price in USD cents (0 for rewarded)."
         },
         "sessionId": {
           "type": "string",
@@ -275,15 +232,11 @@
   "firestore": {
     "/players/{uid}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },
-      "description": "Owner-private player progression, credits wallet, upgrades, and mission progress."
+      "description": "Owner-private player progression, credits wallet, upgrades, hull integrity, and mission progress."
     },
     "/players/{uid}/purchases/{purchaseId}": {
       "schema": { "$ref": "#/entities/PurchaseRecord" },
       "description": "Owner-private immutable purchase and reward history."
-    },
-    "/leaderboard/{uid}": {
-      "schema": { "$ref": "#/entities/LeaderboardEntry" },
-      "description": "Publicly readable global leaderboard containing each pilot's best run without PII."
     }
   }
 }

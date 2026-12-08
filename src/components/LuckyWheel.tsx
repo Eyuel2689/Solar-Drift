@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Coins, Gift, Play, Sparkles } from 'lucide-react';
-import { ADMOB_CONFIG } from '../solar/ads';
 
 interface WheelSegment {
   amount: number;
@@ -309,10 +308,6 @@ export function LuckyWheel({
                 </div>
               </div>
             ))}
-          </div>
-          <div className="mt-2.5 flex items-center justify-between border-t border-white/8 pt-2 text-[10px] text-slate-400">
-            <span>Rewarded Ad Unit</span>
-            <span className="font-mono text-slate-300">{ADMOB_CONFIG.rewardedAdUnitId}</span>
           </div>
         </div>
       </div>

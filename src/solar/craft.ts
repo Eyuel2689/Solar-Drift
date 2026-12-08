@@ -36,6 +36,7 @@ interface BuiltChassis {
   rightFlaps: THREE.Object3D[];
   flames: THREE.Mesh[];
   haloRing?: THREE.Object3D;
+  outerHaloRing?: THREE.Object3D;
 }
 
 function disposeGroupGeometries(group: THREE.Group) {
@@ -658,16 +659,360 @@ function buildSeraphSolarChassis(mats: CraftMaterials): BuiltChassis {
   return { group, leftFlaps: [leftFlap], rightFlaps: [rightFlap], flames, haloRing };
 }
 
+function buildScorpionStingChassis(mats: CraftMaterials): BuiltChassis {
+  const group = new THREE.Group();
+
+  // Sharp angular central fuselage
+  const bodyShape = new THREE.Shape();
+  bodyShape.moveTo(0, 2.55);
+  bodyShape.lineTo(0.58, 1.2);
+  bodyShape.lineTo(0.76, -1.65);
+  bodyShape.lineTo(0.42, -2.1);
+  bodyShape.lineTo(-0.42, -2.1);
+  bodyShape.lineTo(-0.76, -1.65);
+  bodyShape.lineTo(-0.58, 1.2);
+  bodyShape.closePath();
+
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 0.34,
+    bevelEnabled: true,
+    bevelThickness: 0.09,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+  });
+  bodyGeo.rotateX(-Math.PI / 2);
+  const hull = new THREE.Mesh(bodyGeo, mats.primaryMat);
+  hull.position.y = 0.08;
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  group.add(hull);
+
+  // Forward pincer blades + mid swept viper wings + twin upturned sting tails
+  [-1, 1].forEach((side) => {
+    const pincer = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 2.45), mats.primaryMat);
+    pincer.position.set(side * 0.96, 0.2, -1.75);
+    pincer.rotation.y = side * 0.14;
+    pincer.castShadow = true;
+    group.add(pincer);
+
+    const pincerTip = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.72, 6), mats.trimMat);
+    pincerTip.rotation.x = -Math.PI / 2;
+    pincerTip.rotation.z = side * -0.14;
+    pincerTip.position.set(side * 0.78, 0.2, -3.22);
+    group.add(pincerTip);
+
+    // Inner swept wings
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0.7);
+    wingShape.lineTo(1.85, -0.2);
+    wingShape.lineTo(1.75, -0.85);
+    wingShape.lineTo(0, -1.0);
+    wingShape.closePath();
+    const wGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.08,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 2,
+    });
+    wGeo.rotateX(-Math.PI / 2);
+    if (side < 0) {
+      wGeo.scale(-1, 1, 1);
+      wGeo.computeVertexNormals();
+    }
+    const wing = new THREE.Mesh(wGeo, mats.primaryMat);
+    wing.position.set(side * 0.74, 0.22, 0.35);
+    wing.rotation.z = side * 0.08;
+    wing.castShadow = true;
+    group.add(wing);
+
+    const wingEdge = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.09, 0.12), mats.trimMat);
+    wingEdge.position.set(side * 1.62, 0.3, -0.02);
+    wingEdge.rotation.y = side * -0.42;
+    group.add(wingEdge);
+
+    // Upturned twin sting tails curving forward overhead
+    const tailBase = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.85, 0.42), mats.secondaryMat);
+    tailBase.position.set(side * 0.82, 0.68, 1.58);
+    tailBase.rotation.x = -0.35;
+    tailBase.rotation.z = side * -0.15;
+    tailBase.castShadow = true;
+    group.add(tailBase);
+
+    const tailUpper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.95), mats.trimMat);
+    tailUpper.position.set(side * 0.9, 1.08, 1.3);
+    tailUpper.rotation.x = 0.28;
+    group.add(tailUpper);
+  });
+
+  // Armored canopy
+  const canopyGeo = new THREE.SphereGeometry(0.46, 20, 14);
+  canopyGeo.scale(0.86, 0.54, 2.25);
+  const canopy = new THREE.Mesh(canopyGeo, mats.canopyMat);
+  canopy.position.set(0, 0.52, -0.15);
+  group.add(canopy);
+
+  const flapGeo = new THREE.BoxGeometry(0.75, 0.06, 0.34);
+  flapGeo.translate(0, 0, 0.16);
+  const leftFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  leftFlap.position.set(-1.55, 0.28, 1.08);
+  group.add(leftFlap);
+
+  const rightFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  rightFlap.position.set(1.55, 0.28, 1.08);
+  group.add(rightFlap);
+
+  const flames = addThrusterPair(
+    group,
+    mats,
+    [
+      [-0.44, 0.24, 1.72],
+      [0.44, 0.24, 1.72],
+    ],
+    1.04
+  );
+
+  return { group, leftFlaps: [leftFlap], rightFlaps: [rightFlap], flames };
+}
+
+function buildPhantomMantaChassis(mats: CraftMaterials): BuiltChassis {
+  const group = new THREE.Group();
+
+  // Organic curved flying-wing manta ray silhouette
+  const mantaShape = new THREE.Shape();
+  mantaShape.moveTo(0, 2.7);
+  mantaShape.bezierCurveTo(1.2, 2.2, 2.75, 0.95, 3.35, -0.75);
+  mantaShape.bezierCurveTo(2.95, -1.45, 2.1, -1.65, 1.35, -1.25);
+  mantaShape.bezierCurveTo(0.85, -1.75, 0.5, -2.15, 0, -2.05);
+  mantaShape.bezierCurveTo(-0.5, -2.15, -0.85, -1.75, -1.35, -1.25);
+  mantaShape.bezierCurveTo(-2.1, -1.65, -2.95, -1.45, -3.35, -0.75);
+  mantaShape.bezierCurveTo(-2.75, 0.95, -1.2, 2.2, 0, 2.7);
+
+  const mantaGeo = new THREE.ExtrudeGeometry(mantaShape, {
+    depth: 0.22,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.08,
+    bevelSegments: 3,
+  });
+  mantaGeo.rotateX(-Math.PI / 2);
+  const wing = new THREE.Mesh(mantaGeo, mats.primaryMat);
+  wing.position.y = 0.14;
+  wing.castShadow = true;
+  wing.receiveShadow = true;
+  group.add(wing);
+
+  // Sleek sculpted ventral diffuser belly
+  const belly = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.92, 3.3, 12), mats.secondaryMat);
+  belly.rotation.x = Math.PI / 2;
+  belly.scale.set(1.6, 0.28, 1);
+  belly.position.set(0, 0.12, 0.15);
+  group.add(belly);
+
+  // Glowing dual energy trim ribs & upturned wingtip fins
+  [-1, 1].forEach((side) => {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 2.35), mats.trimMat);
+    rib.position.set(side * 1.45, 0.4, 0.1);
+    rib.rotation.y = side * 0.42;
+    group.add(rib);
+
+    const tipFin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 1.15), mats.secondaryMat);
+    tipFin.position.set(side * 3.18, 0.46, 0.85);
+    tipFin.rotation.z = side * -0.42;
+    tipFin.rotation.y = side * -0.18;
+    tipFin.castShadow = true;
+    group.add(tipFin);
+
+    const tipGlow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 1.05), mats.flameMat);
+    tipGlow.position.set(side * 3.3, 0.68, 0.88);
+    tipGlow.rotation.z = side * -0.42;
+    tipGlow.rotation.y = side * -0.18;
+    group.add(tipGlow);
+  });
+
+  // Wide panoramic manta canopy
+  const canopyGeo = new THREE.SphereGeometry(0.62, 24, 16);
+  canopyGeo.scale(1.15, 0.46, 2.15);
+  const canopy = new THREE.Mesh(canopyGeo, mats.canopyMat);
+  canopy.position.set(0, 0.52, -0.35);
+  canopy.castShadow = true;
+  group.add(canopy);
+
+  const flapGeo = new THREE.BoxGeometry(0.98, 0.06, 0.34);
+  flapGeo.translate(0, 0, 0.16);
+  const leftFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  leftFlap.position.set(-2.05, 0.24, 1.25);
+  group.add(leftFlap);
+
+  const rightFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  rightFlap.position.set(2.05, 0.24, 1.25);
+  group.add(rightFlap);
+
+  const flames = addThrusterPair(
+    group,
+    mats,
+    [
+      [-0.68, 0.24, 1.62],
+      [0, 0.28, 1.8],
+      [0.68, 0.24, 1.62],
+    ],
+    0.88
+  );
+
+  return { group, leftFlaps: [leftFlap], rightFlaps: [rightFlap], flames };
+}
+
+function buildApexValhallaChassis(mats: CraftMaterials): BuiltChassis {
+  const group = new THREE.Group();
+
+  // Sovereign elongated dart hull
+  const dartShape = new THREE.Shape();
+  dartShape.moveTo(0, 3.65);
+  dartShape.lineTo(0.55, 1.9);
+  dartShape.lineTo(0.95, 0.1);
+  dartShape.lineTo(0.85, -2.15);
+  dartShape.lineTo(-0.85, -2.15);
+  dartShape.lineTo(-0.95, 0.1);
+  dartShape.lineTo(-0.55, 1.9);
+  dartShape.closePath();
+
+  const hullGeo = new THREE.ExtrudeGeometry(dartShape, {
+    depth: 0.38,
+    bevelEnabled: true,
+    bevelThickness: 0.11,
+    bevelSize: 0.08,
+    bevelSegments: 3,
+  });
+  hullGeo.rotateX(-Math.PI / 2);
+  const hull = new THREE.Mesh(hullGeo, mats.primaryMat);
+  hull.position.y = 0.12;
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  group.add(hull);
+
+  // Crowned dorsal wing (tri-wing vertical stabilizer)
+  const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.05, 1.85), mats.primaryMat);
+  dorsal.position.set(0, 0.96, 1.05);
+  dorsal.rotation.x = -0.26;
+  dorsal.castShadow = true;
+  group.add(dorsal);
+
+  const dorsalTrim = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 1.75), mats.trimMat);
+  dorsalTrim.position.set(0, 1.44, 1.15);
+  dorsalTrim.rotation.x = -0.26;
+  group.add(dorsalTrim);
+
+  // Swept royal tri-wing side blades + forward lance prongs
+  [-1, 1].forEach((side) => {
+    const lance = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 2.95), mats.trimMat);
+    lance.position.set(side * 0.78, 0.28, -1.75);
+    lance.rotation.y = side * -0.09;
+    lance.castShadow = true;
+    group.add(lance);
+
+    const upperWing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 0.82), mats.primaryMat);
+    upperWing.position.set(side * 1.98, 0.56, 0.55);
+    upperWing.rotation.z = side * 0.24;
+    upperWing.rotation.y = side * -0.28;
+    upperWing.castShadow = true;
+    group.add(upperWing);
+
+    const lowerWing = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.08, 0.72), mats.secondaryMat);
+    lowerWing.position.set(side * 1.86, 0.16, 0.65);
+    lowerWing.rotation.z = side * -0.16;
+    lowerWing.rotation.y = side * -0.25;
+    lowerWing.castShadow = true;
+    group.add(lowerWing);
+
+    const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.15, 12), mats.secondaryMat);
+    nacelle.rotation.x = Math.PI / 2;
+    nacelle.position.set(side * 1.42, 0.32, 0.92);
+    group.add(nacelle);
+  });
+
+  // Inner counter-rotating plasma ring
+  const haloRing = new THREE.Group();
+  haloRing.position.set(0, 0.42, 0.85);
+  haloRing.rotation.x = Math.PI / 2 - 0.1;
+  haloRing.add(new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.055, 10, 32), mats.trimMat));
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), mats.flameMat);
+    gem.position.set(Math.cos(a) * 1.62, Math.sin(a) * 1.62, 0);
+    haloRing.add(gem);
+  }
+  group.add(haloRing);
+
+  // Outer counter-rotating sovereign energy ring
+  const outerHaloRing = new THREE.Group();
+  outerHaloRing.position.set(0, 0.42, 0.85);
+  outerHaloRing.rotation.x = Math.PI / 2 + 0.18;
+  outerHaloRing.add(new THREE.Mesh(new THREE.TorusGeometry(2.22, 0.065, 10, 40), mats.flameMat));
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    const node = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.12), mats.trimMat);
+    node.position.set(Math.cos(a) * 2.22, Math.sin(a) * 2.22, 0);
+    node.rotation.z = a;
+    outerHaloRing.add(node);
+  }
+  group.add(outerHaloRing);
+
+  // Jewelled flagship canopy
+  const canopyGeo = new THREE.SphereGeometry(0.52, 24, 16);
+  canopyGeo.scale(0.88, 0.56, 2.55);
+  const canopy = new THREE.Mesh(canopyGeo, mats.canopyMat);
+  canopy.position.set(0, 0.62, -0.45);
+  group.add(canopy);
+
+  const flapGeo = new THREE.BoxGeometry(0.85, 0.06, 0.34);
+  flapGeo.translate(0, 0, 0.16);
+  const leftFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  leftFlap.position.set(-2.05, 0.52, 1.12);
+  group.add(leftFlap);
+
+  const rightFlap = new THREE.Mesh(flapGeo, mats.trimMat);
+  rightFlap.position.set(2.05, 0.52, 1.12);
+  group.add(rightFlap);
+
+  // Quad rear plasma thruster nacelles
+  const flames = addThrusterPair(
+    group,
+    mats,
+    [
+      [-1.42, 0.32, 1.75],
+      [-0.48, 0.3, 1.92],
+      [0.48, 0.3, 1.92],
+      [1.42, 0.32, 1.75],
+    ],
+    0.84
+  );
+
+  return {
+    group,
+    leftFlaps: [leftFlap],
+    rightFlaps: [rightFlap],
+    flames,
+    haloRing,
+    outerHaloRing,
+  };
+}
+
 function createChassisForPlane(planeId: PlaneId, mats: CraftMaterials): BuiltChassis {
   switch (planeId) {
     case 'VALKYRIE_DELTA':
       return buildValkyrieDeltaChassis(mats);
+    case 'SCORPION_STING':
+      return buildScorpionStingChassis(mats);
     case 'NEEDLE_X9':
       return buildNeedleX9Chassis(mats);
     case 'TITAN_GUNSHIP':
       return buildTitanGunshipChassis(mats);
+    case 'PHANTOM_MANTA':
+      return buildPhantomMantaChassis(mats);
     case 'SERAPH_SOLAR':
       return buildSeraphSolarChassis(mats);
+    case 'APEX_VALHALLA':
+      return buildApexValhallaChassis(mats);
     case 'STRIKER_MK1':
     default:
       return buildStrikerChassis(mats);
@@ -845,6 +1190,9 @@ export function buildHovercraft(
 
     if (chassis.haloRing) {
       chassis.haloRing.rotation.z = time * (isBoosting ? 4.2 : 1.6);
+    }
+    if (chassis.outerHaloRing) {
+      chassis.outerHaloRing.rotation.z = -time * (isBoosting ? 3.2 : 1.15);
     }
 
     const flicker = 0.88 + Math.sin(time * 52) * 0.12 + Math.cos(time * 37) * 0.08;

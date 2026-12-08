@@ -11,8 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "cap:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run cap:sync && cd android && ./gradlew assembleDebug assembleRelease",
-    "android:aab": "npm run cap:sync && cd android && ./gradlew bundleRelease"
+    "android:apk": "VITE_ADMOB_TEST_MODE=true npm run cap:sync && cd android && ./gradlew assembleDebug -PadmobTestMode=true",
+    "android:aab": "VITE_ADMOB_TEST_MODE=false npm run cap:sync && cd android && ./gradlew bundleRelease -PadmobTestMode=false"
   },
   "dependencies": {
     "@capacitor-community/admob": "^8.5.1",

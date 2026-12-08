@@ -1,10 +1,11 @@
 import {
-  FontPackId,
   HudThemeId,
+  PLANE_PRESETS,
   PlaneId,
+  TopographyId,
   TrailId,
 } from './premium';
-import { CraftUpgrades, LiveryId } from './types';
+import { CraftUpgrades, GameMode, LiveryId } from './types';
 
 export interface PlayerProfile {
   uid: string;
@@ -18,12 +19,14 @@ export interface PlayerProfile {
   totalRings: number;
   totalNearMisses: number;
   hasSolarPass: boolean;
+  hullIntegrity: number; // 0..100 — degrades on runs/impacts; <= 25 grounds the craft
+  repairAdsProgress: number; // 0..3 — watched ads accumulated toward multi-ad repair
   ownedLiveries: LiveryId[];
   selectedLivery: LiveryId;
   ownedPlanes: PlaneId[];
   selectedPlane: PlaneId;
-  ownedFonts: FontPackId[];
-  selectedFont: FontPackId;
+  ownedTopographies: TopographyId[];
+  selectedTopography: TopographyId;
   ownedTrails: TrailId[];
   selectedTrail: TrailId;
   ownedHudThemes: HudThemeId[];
@@ -42,23 +45,10 @@ export interface PlayerProfile {
   updatedAt: number;
 }
 
-export interface LeaderboardEntry {
-  uid: string;
-  pilotName: string;
-  score: number;
-  distance: number;
-  peakSpeedKmh: number;
-  ringsPassed: number;
-  nearMisses: number;
-  livery: LiveryId;
-  hasSolarPass: boolean;
-  updatedAt: number;
-}
-
 export interface PurchaseRecord {
   uid: string;
   productId: string;
-  mode: 'stripe' | 'sandbox' | 'rewarded';
+  mode: 'stripe' | 'rewarded';
   creditsGranted: number;
   amountCents: number;
   sessionId: string;
@@ -84,16 +74,16 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Nitro Core',
     summary: 'Boosts top surge velocity & slows afterburner drain.',
     maxLevel: 5,
-    costs: [150, 300, 520, 820, 1250],
+    costs: [10000, 22000, 38000, 58000, 85000],
     statLabel: (lv) => `+${lv * 4}% surge · -${lv * 7}% drain`,
   },
   {
     key: 'shield',
     profileField: 'upgradeShield',
     name: 'Shield Matrix',
-    summary: 'Adds extra impact barrier bars & longer recovery.',
+    summary: 'Adds extra impact barrier bars & reduces hull wear per hit.',
     maxLevel: 3,
-    costs: [280, 650, 1200],
+    costs: [16000, 35000, 68000],
     statLabel: (lv) => `${3 + lv} max shields`,
   },
   {
@@ -102,7 +92,7 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Shard Magnet',
     summary: 'Pulls nearby golden shards & shield cells toward your craft.',
     maxLevel: 5,
-    costs: [140, 260, 440, 700, 1050],
+    costs: [10000, 20000, 34000, 52000, 75000],
     statLabel: (lv) => (lv === 0 ? 'No pull radius' : `${(2.8 + lv * 1.45).toFixed(1)}m pull`),
   },
   {
@@ -111,10 +101,118 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Aero Thrusters',
     summary: 'Sharper lateral carving & faster drift recovery.',
     maxLevel: 5,
-    costs: [140, 280, 480, 760, 1150],
+    costs: [11000, 22000, 38000, 56000, 82000],
     statLabel: (lv) => `+${lv * 6}% steer response`,
   },
 ];
+
+// === HULL INTEGRITY & MULTI-AD REPAIR CONSTANTS ===
+export const HULL_CRITICAL_THRESHOLD = 25; // <= 25% grounds the aircraft until repaired
+export const HULL_DAMAGED_THRESHOLD = 65; // < 65% incurs -1 starting shield & -8% speed penalty
+export const REPAIR_PARTIAL_AMOUNT = 45; // +45% hull restored
+export const REPAIR_PARTIAL_COST_SC = 12000;
+export const REPAIR_PARTIAL_ADS = 2; // Watch 2 rewarded ads for partial repair
+export const REPAIR_FULL_COST_SC = 24000;
+export const REPAIR_FULL_ADS = 3; // Watch 3 rewarded ads for full 100% overhaul
+
+// === IN-RUN EMERGENCY REVIVE & REWARDED AD PAYOUTS ===
+export const REVIVE_COST_CREDITS = 6500;
+export const REVIVE_AD_COUNT = 2; // Watch 2 rewarded ads for emergency shield reboot
+export const SPONSOR_REWARD_CREDITS = 1200; // More SC when watching rewarded ads
+export const RUN_AD_MULTIPLIER = 3;
+
+export function getTotalUpgradeLevel(profile: PlayerProfile): number {
+  return (
+    profile.upgradeNitro +
+    profile.upgradeShield +
+    profile.upgradeMagnet +
+    profile.upgradeHandling
+  );
+}
+
+export function hasAnyPremiumIapPlane(profile: PlayerProfile): boolean {
+  return profile.ownedPlanes.some((id) => PLANE_PRESETS[id]?.purchaseType === 'IAP');
+}
+
+export function hasApexElitePlane(profile: PlayerProfile): boolean {
+  return profile.ownedPlanes.some((id) => PLANE_PRESETS[id]?.accessLevel === 'APEX_ELITE');
+}
+
+export function getEffectiveRepairCosts(profile: PlayerProfile): {
+  partialCostSc: number;
+  fullCostSc: number;
+  discountPct: number;
+} {
+  const plane = PLANE_PRESETS[profile.selectedPlane] ?? PLANE_PRESETS.STRIKER_MK1;
+  const discount = Math.min(0.65, plane.repairDiscount + (profile.hasSolarPass ? 0.2 : 0));
+  return {
+    partialCostSc: Math.round((REPAIR_PARTIAL_COST_SC * (1 - discount)) / 100) * 100,
+    fullCostSc: Math.round((REPAIR_FULL_COST_SC * (1 - discount)) / 100) * 100,
+    discountPct: Math.round(discount * 100),
+  };
+}
+
+export function getModeLockReason(mode: GameMode, profile: PlayerProfile): string | null {
+  if (mode === 'ENDLESS') return null;
+  if (mode === 'APEX_OVERDRIVE') {
+    if (hasApexElitePlane(profile)) return null;
+    return 'Exclusive to $5.99+ Premium Aircraft (Phantom Manta, Seraph Halo, or Apex Valhalla).';
+  }
+  if (profile.hasSolarPass) return null;
+  const totalUpgrades = getTotalUpgradeLevel(profile);
+  if (mode === 'SOLAR_RUSH') {
+    if (totalUpgrades >= 3 || profile.ownedPlanes.length > 1) return null;
+    return 'Unlock 3 Hangar upgrades, a new aircraft, or Solar Pass VIP to enter Solar Rush.';
+  }
+  if (mode === 'HYPER_MACH') {
+    if (totalUpgrades >= 8 || hasAnyPremiumIapPlane(profile)) return null;
+    return 'Unlock 8 Hangar upgrades, any Premium IAP aircraft ($3.99+), or Solar Pass VIP to enter Hyper Mach.';
+  }
+  return null;
+}
+
+export function getHullCondition(hullIntegrity: number): {
+  status: 'OPTIMAL' | 'WORN' | 'DAMAGED' | 'CRITICAL';
+  label: string;
+  barClass: string;
+  textClass: string;
+  penaltyText: string;
+} {
+  if (hullIntegrity <= HULL_CRITICAL_THRESHOLD) {
+    return {
+      status: 'CRITICAL',
+      label: 'GROUNDED',
+      barClass: 'bg-rose-500',
+      textClass: 'text-rose-400',
+      penaltyText: 'Flight locked — repair aircraft before launching.',
+    };
+  }
+  if (hullIntegrity < HULL_DAMAGED_THRESHOLD) {
+    return {
+      status: 'DAMAGED',
+      label: 'DAMAGED',
+      barClass: 'bg-amber-400',
+      textClass: 'text-amber-300',
+      penaltyText: '-1 Starting Shield & -8% top speed until repaired.',
+    };
+  }
+  if (hullIntegrity < 90) {
+    return {
+      status: 'WORN',
+      label: 'WORN',
+      barClass: 'bg-sky-400',
+      textClass: 'text-sky-300',
+      penaltyText: 'Minor canyon abrasion. Full performance active.',
+    };
+  }
+  return {
+    status: 'OPTIMAL',
+    label: 'OPTIMAL',
+    barClass: 'bg-emerald-400',
+    textClass: 'text-emerald-300',
+    penaltyText: 'Airframe nominal. Full shields & velocity active.',
+  };
+}
 
 export interface MissionDef {
   id: string;
@@ -143,7 +241,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Ring Runner',
       description: 'Thread 12 Solar Rings today.',
       target: 12,
-      rewardCredits: 45,
+      rewardCredits: 350,
       getProgress: (p) => (p.dailyDate === dateKey ? p.dailyRings : 0),
     },
     {
@@ -152,7 +250,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Razor Margin',
       description: 'Score 8 Near Misses today.',
       target: 8,
-      rewardCredits: 55,
+      rewardCredits: 450,
       getProgress: (p) => (p.dailyDate === dateKey ? p.dailyNearMisses : 0),
     },
     {
@@ -161,7 +259,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Canyon Patrol',
       description: 'Fly 2,500 meters total today.',
       target: 2500,
-      rewardCredits: 70,
+      rewardCredits: 600,
       getProgress: (p) => (p.dailyDate === dateKey ? p.dailyDistance : 0),
     },
     {
@@ -170,7 +268,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Solar Specialist',
       description: 'Thread 50 Solar Rings across all runs.',
       target: 50,
-      rewardCredits: 120,
+      rewardCredits: 1200,
       getProgress: (p) => p.totalRings,
     },
     {
@@ -179,7 +277,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Deep Gorge Ace',
       description: 'Reach 3,000 meters in a single run.',
       target: 3000,
-      rewardCredits: 150,
+      rewardCredits: 1800,
       getProgress: (p) => p.bestDistance,
     },
     {
@@ -188,7 +286,7 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Fearless Drifter',
       description: 'Pull off 40 Near Misses lifetime.',
       target: 40,
-      rewardCredits: 140,
+      rewardCredits: 1500,
       getProgress: (p) => p.totalNearMisses,
     },
     {
@@ -197,13 +295,13 @@ export function buildMissionsForDate(dateKey: string): MissionDef[] {
       title: 'Mach Chaser',
       description: 'Hit 620 km/h peak speed.',
       target: 620,
-      rewardCredits: 180,
+      rewardCredits: 2200,
       getProgress: (p) => p.peakSpeedKmh,
     },
   ];
 }
 
-export const DAILY_STREAK_REWARDS = [25, 35, 50, 65, 80, 100, 150];
+export const DAILY_STREAK_REWARDS = [200, 350, 500, 750, 1000, 1400, 2200];
 
 export interface StoreProduct {
   id: string;
@@ -213,8 +311,9 @@ export interface StoreProduct {
   amountCents: number;
   credits: number;
   grantsSolarPass?: boolean;
+  restoresHull?: boolean;
   planes?: PlaneId[];
-  fonts?: FontPackId[];
+  topographies?: TopographyId[];
   trails?: TrailId[];
   hudThemes?: HudThemeId[];
   badge?: string;
@@ -225,58 +324,65 @@ export const STORE_CATALOG: StoreProduct[] = [
   {
     id: 'solar_pass_vip',
     name: 'Solar Pass VIP',
-    tagline: 'Lifetime arcade upgrade & instant gold craft',
+    tagline: 'Lifetime arcade upgrade, instant gold craft & mode access',
     priceUsd: '$4.99',
     amountCents: 499,
-    credits: 500,
+    credits: 12000,
     grantsSolarPass: true,
+    restoresHull: true,
     badge: 'Best Value',
     perks: [
       '2× Solar Credits on every run forever',
-      'Instant Phantom Gold livery unlock',
-      '1 Free Emergency Revive per run',
-      'VIP gold callsign tag on global leaderboard',
-      '+500 bonus Solar Credits immediately',
+      'Instant Phantom Gold livery + 100% hull restore',
+      '1 Free Emergency Revive per run & -35% hull wear',
+      'Instant access to Solar Rush & Hyper Mach modes',
+      '+12,000 bonus Solar Credits immediately',
     ],
   },
   {
-    id: 'pack_starter_600',
-    name: 'Starter Cell Pack',
-    tagline: 'Quick boost for your first craft upgrades',
-    priceUsd: '$1.99',
-    amountCents: 199,
-    credits: 600,
+    id: 'repair_kit_instant',
+    name: 'Instant Repair Kit',
+    tagline: 'Immediate 100% hull overhaul + 4,000 SC',
+    priceUsd: '$0.99',
+    amountCents: 99,
+    credits: 4000,
+    restoresHull: true,
+    badge: 'Quick Fix',
   },
   {
-    id: 'pack_vault_1800',
+    id: 'pack_starter_15k',
+    name: 'Starter Cell Pack',
+    tagline: 'Jump-start your first hangar upgrades',
+    priceUsd: '$1.99',
+    amountCents: 199,
+    credits: 15000,
+  },
+  {
+    id: 'pack_vault_45k',
     name: 'Canyon Vault',
     tagline: 'Includes +20% bonus Solar Credits',
     priceUsd: '$4.99',
     amountCents: 499,
-    credits: 1800,
+    credits: 45000,
     badge: 'Popular',
   },
   {
-    id: 'pack_treasury_4200',
+    id: 'pack_treasury_120k',
     name: 'Apex Treasury',
     tagline: 'Includes +40% bonus Solar Credits',
     priceUsd: '$9.99',
     amountCents: 999,
-    credits: 4200,
+    credits: 120000,
   },
 ];
-
-export const REVIVE_COST_CREDITS = 80;
-export const SPONSOR_REWARD_CREDITS = 250;
-export const RUN_AD_MULTIPLIER = 3;
 
 export function createDefaultProfile(uid = 'guest', displayName = 'Guest Pilot'): PlayerProfile {
   const today = getUtcDateKey();
   return {
     uid,
     displayName: sanitizeCallsign(displayName),
-    credits: 50,
-    totalCreditsEarned: 50,
+    credits: 500,
+    totalCreditsEarned: 500,
     bestScore: 0,
     bestDistance: 0,
     peakSpeedKmh: 0,
@@ -284,12 +390,14 @@ export function createDefaultProfile(uid = 'guest', displayName = 'Guest Pilot')
     totalRings: 0,
     totalNearMisses: 0,
     hasSolarPass: false,
+    hullIntegrity: 100,
+    repairAdsProgress: 0,
     ownedLiveries: ['ALPINE_WHITE'],
     selectedLivery: 'ALPINE_WHITE',
     ownedPlanes: ['STRIKER_MK1'],
     selectedPlane: 'STRIKER_MK1',
-    ownedFonts: ['OXANIUM_STD'],
-    selectedFont: 'OXANIUM_STD',
+    ownedTopographies: ['RED_MESA'],
+    selectedTopography: 'RED_MESA',
     ownedTrails: ['LIVERY_DEFAULT'],
     selectedTrail: 'LIVERY_DEFAULT',
     ownedHudThemes: ['HUD_AMBER'],
@@ -326,7 +434,6 @@ export function sanitizeCallsign(raw: string): string {
 export function normalizeDailyCounters(profile: PlayerProfile): PlayerProfile {
   const today = getUtcDateKey();
   if (profile.dailyDate === today) return profile;
-  // Prune old daily mission IDs to keep array strictly bounded
   const keptClaims = profile.claimedMissions
     .filter((id) => !id.startsWith('daily_') || id.endsWith(today))
     .slice(0, 36);
@@ -349,11 +456,21 @@ export function loadLocalProfile(): PlayerProfile {
     if (!raw) return createDefaultProfile();
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     const base = createDefaultProfile('guest', parsed.displayName || 'Guest Pilot');
+    const hull =
+      typeof parsed.hullIntegrity === 'number' && Number.isFinite(parsed.hullIntegrity)
+        ? Math.max(0, Math.min(100, Math.round(parsed.hullIntegrity)))
+        : 100;
+    const repairAds =
+      typeof parsed.repairAdsProgress === 'number' && Number.isFinite(parsed.repairAdsProgress)
+        ? Math.max(0, Math.min(3, Math.round(parsed.repairAdsProgress)))
+        : 0;
     const merged: PlayerProfile = {
       ...base,
       ...parsed,
       uid: 'guest',
       displayName: sanitizeCallsign(parsed.displayName || 'Guest Pilot'),
+      hullIntegrity: hull,
+      repairAdsProgress: repairAds,
       ownedLiveries:
         Array.isArray(parsed.ownedLiveries) && parsed.ownedLiveries.length > 0
           ? (Array.from(new Set(['ALPINE_WHITE', ...parsed.ownedLiveries])) as LiveryId[])
@@ -363,11 +480,11 @@ export function loadLocalProfile(): PlayerProfile {
           ? (Array.from(new Set(['STRIKER_MK1', ...parsed.ownedPlanes])) as PlaneId[])
           : ['STRIKER_MK1'],
       selectedPlane: parsed.selectedPlane || 'STRIKER_MK1',
-      ownedFonts:
-        Array.isArray(parsed.ownedFonts) && parsed.ownedFonts.length > 0
-          ? (Array.from(new Set(['OXANIUM_STD', ...parsed.ownedFonts])) as FontPackId[])
-          : ['OXANIUM_STD'],
-      selectedFont: parsed.selectedFont || 'OXANIUM_STD',
+      ownedTopographies:
+        Array.isArray(parsed.ownedTopographies) && parsed.ownedTopographies.length > 0
+          ? (Array.from(new Set(['RED_MESA', ...parsed.ownedTopographies])) as TopographyId[])
+          : ['RED_MESA'],
+      selectedTopography: parsed.selectedTopography || 'RED_MESA',
       ownedTrails:
         Array.isArray(parsed.ownedTrails) && parsed.ownedTrails.length > 0
           ? (Array.from(new Set(['LIVERY_DEFAULT', ...parsed.ownedTrails])) as TrailId[])

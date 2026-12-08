@@ -1,19 +1,18 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
   Coins,
   Crown,
+  Eye,
   Flame,
   Gauge,
+  Mountain,
   Package,
   Plane,
-  Type,
 } from 'lucide-react';
-import { PlayerProfile, StoreProduct } from '../solar/economy';
+import { extractUpgrades, PlayerProfile, StoreProduct } from '../solar/economy';
 import {
-  FONT_PACK_ORDER,
-  FONT_PACK_PRESETS,
-  FontPackId,
+  computeLoadoutBonuses,
   HUD_THEME_ORDER,
   HUD_THEME_PRESETS,
   HudThemeId,
@@ -22,156 +21,274 @@ import {
   PlaneId,
   PREMIUM_BUNDLES,
   TIER_BADGE_CLASSES,
+  TOPOGRAPHY_ORDER,
+  TOPOGRAPHY_PRESETS,
+  TopographyId,
   TRAIL_ORDER,
   TRAIL_PRESETS,
   TrailId,
 } from '../solar/premium';
+import { ItemStagePreview, StageMode } from './ItemStagePreview';
 
-type CatalogCategory = 'PLANES' | 'TYPOGRAPHY' | 'TRAILS' | 'HUD' | 'BUNDLES';
+type CatalogCategory = 'PLANES' | 'TOPOGRAPHY' | 'TRAILS' | 'HUD' | 'BUNDLES';
 
 interface PremiumCatalogPanelProps {
   mode: 'CREDITS' | 'IAP';
   profile: PlayerProfile;
-  stripeConfigured: boolean;
   checkoutBusyId: string | null;
-  onPurchaseProduct: (product: StoreProduct, forceSandbox?: boolean) => void;
+  onPurchaseProduct: (product: StoreProduct) => void;
   onEquipOrBuyPlane: (id: PlaneId) => void;
-  onEquipOrBuyFont: (id: FontPackId) => void;
+  onEquipOrBuyTopography: (id: TopographyId) => void;
   onEquipOrBuyTrail: (id: TrailId) => void;
   onEquipOrBuyHudTheme: (id: HudThemeId) => void;
   onOpenStore?: () => void;
 }
 
-function PlaneSilhouette({ id, accent }: { id: PlaneId; accent: string }) {
-  return (
-    <svg
-      viewBox="0 0 120 72"
-      className="h-14 w-24 shrink-0"
-      aria-hidden="true"
-    >
-      {id === 'STRIKER_MK1' && (
-        <g>
-          <polygon points="60,6 70,28 74,56 60,62 46,56 50,28" fill="#e2e8f0" />
-          <polygon points="48,34 14,50 16,58 48,52" fill="#94a3b8" />
-          <polygon points="72,34 106,50 104,58 72,52" fill="#94a3b8" />
-          <polygon points="56,18 64,18 65,38 55,38" fill="#0f172a" />
-          <rect x="52" y="59" width="5" height="8" rx="2" fill={accent} />
-          <rect x="63" y="59" width="5" height="8" rx="2" fill={accent} />
-        </g>
-      )}
-      {id === 'VALKYRIE_DELTA' && (
-        <g>
-          <polygon points="60,4 70,22 112,54 104,60 72,54 68,62 52,62 48,54 16,60 8,54 50,22" fill="#e2e8f0" />
-          <polygon points="60,12 65,42 55,42" fill="#0f172a" />
-          <line x1="60" y1="6" x2="108" y2="54" stroke={accent} strokeWidth="2.2" />
-          <line x1="60" y1="6" x2="12" y2="54" stroke={accent} strokeWidth="2.2" />
-          <rect x="53" y="61" width="5" height="7" rx="2" fill={accent} />
-          <rect x="62" y="61" width="5" height="7" rx="2" fill={accent} />
-        </g>
-      )}
-      {id === 'NEEDLE_X9' && (
-        <g>
-          <polygon points="60,2 65,24 68,58 52,58 55,24" fill="#e2e8f0" />
-          <polygon points="53,42 16,24 14,32 52,54" fill="#94a3b8" />
-          <polygon points="67,42 104,24 106,32 68,54" fill="#94a3b8" />
-          <rect x="13" y="18" width="4" height="20" rx="1.5" fill={accent} />
-          <rect x="103" y="18" width="4" height="20" rx="1.5" fill={accent} />
-          <polygon points="57,18 63,18 64,38 56,38" fill="#0f172a" />
-          <rect x="51" y="58" width="4" height="9" rx="1.5" fill={accent} />
-          <rect x="58" y="59" width="4" height="10" rx="1.5" fill={accent} />
-          <rect x="65" y="58" width="4" height="9" rx="1.5" fill={accent} />
-        </g>
-      )}
-      {id === 'TITAN_GUNSHIP' && (
-        <g>
-          <rect x="26" y="10" width="14" height="48" rx="4" fill="#e2e8f0" />
-          <rect x="80" y="10" width="14" height="48" rx="4" fill="#e2e8f0" />
-          <rect x="34" y="28" width="52" height="22" rx="2" fill="#64748b" />
-          <rect x="12" y="34" width="16" height="16" rx="2" fill="#94a3b8" />
-          <rect x="92" y="34" width="16" height="16" rx="2" fill="#94a3b8" />
-          <rect x="50" y="22" width="20" height="28" rx="6" fill="#e2e8f0" />
-          <rect x="54" y="26" width="12" height="14" rx="4" fill="#0f172a" />
-          <rect x="24" y="52" width="72" height="4" fill={accent} />
-          <rect x="27" y="58" width="4" height="8" rx="1" fill={accent} />
-          <rect x="35" y="58" width="4" height="8" rx="1" fill={accent} />
-          <rect x="81" y="58" width="4" height="8" rx="1" fill={accent} />
-          <rect x="89" y="58" width="4" height="8" rx="1" fill={accent} />
-        </g>
-      )}
-      {id === 'SERAPH_SOLAR' && (
-        <g>
-          <ellipse cx="60" cy="44" rx="34" ry="18" fill="none" stroke="#e2e8f0" strokeWidth="4" />
-          <ellipse cx="60" cy="44" rx="27" ry="13" fill="none" stroke={accent} strokeWidth="2" strokeDasharray="8 4" />
-          <polygon points="60,5 67,54 53,54" fill="#e2e8f0" />
-          <polygon points="48,14 52,14 50,38 45,38" fill={accent} />
-          <polygon points="68,14 72,14 75,38 70,38" fill={accent} />
-          <polygon points="57,18 63,18 64,34 56,34" fill="#0f172a" />
-          <rect x="53" y="56" width="5" height="9" rx="2" fill={accent} />
-          <rect x="62" y="56" width="5" height="9" rx="2" fill={accent} />
-        </g>
-      )}
-    </svg>
-  );
-}
-
 export function PremiumCatalogPanel({
   mode,
   profile,
-  stripeConfigured,
   checkoutBusyId,
   onPurchaseProduct,
   onEquipOrBuyPlane,
-  onEquipOrBuyFont,
+  onEquipOrBuyTopography,
   onEquipOrBuyTrail,
   onEquipOrBuyHudTheme,
   onOpenStore,
 }: PremiumCatalogPanelProps) {
+  const isCreditsMode = mode === 'CREDITS';
   const [category, setCategory] = useState<CatalogCategory>('PLANES');
 
-  const isCreditsMode = mode === 'CREDITS';
+  const visiblePlanes = useMemo(
+    () =>
+      PLANE_ORDER.filter((id) => {
+        const spec = PLANE_PRESETS[id];
+        return isCreditsMode
+          ? spec.purchaseType !== 'IAP' || profile.ownedPlanes.includes(id)
+          : spec.purchaseType === 'IAP';
+      }),
+    [isCreditsMode, profile.ownedPlanes]
+  );
+
+  const visibleTopographies = useMemo(
+    () =>
+      TOPOGRAPHY_ORDER.filter((id) => {
+        const spec = TOPOGRAPHY_PRESETS[id];
+        return isCreditsMode
+          ? spec.purchaseType !== 'IAP' || profile.ownedTopographies.includes(id)
+          : spec.purchaseType === 'IAP';
+      }),
+    [isCreditsMode, profile.ownedTopographies]
+  );
+
+  const visibleTrails = useMemo(
+    () =>
+      TRAIL_ORDER.filter((id) => {
+        const spec = TRAIL_PRESETS[id];
+        return isCreditsMode
+          ? spec.purchaseType !== 'IAP' || profile.ownedTrails.includes(id)
+          : spec.purchaseType === 'IAP';
+      }),
+    [isCreditsMode, profile.ownedTrails]
+  );
+
+  const visibleHudThemes = useMemo(
+    () =>
+      HUD_THEME_ORDER.filter((id) => {
+        const spec = HUD_THEME_PRESETS[id];
+        return isCreditsMode
+          ? spec.purchaseType !== 'IAP' || profile.ownedHudThemes.includes(id)
+          : spec.purchaseType === 'IAP';
+      }),
+    [isCreditsMode, profile.ownedHudThemes]
+  );
+
+  // Live 3D stage selection state (defaults to first featured item in IAP or equipped in SC shop)
+  const [previewPlane, setPreviewPlane] = useState<PlaneId>(
+    isCreditsMode ? profile.selectedPlane : visiblePlanes[0] ?? 'NEEDLE_X9'
+  );
+  const [previewTopo, setPreviewTopo] = useState<TopographyId>(
+    isCreditsMode ? profile.selectedTopography : visibleTopographies[0] ?? 'GLACIAL_FJORD'
+  );
+  const [previewTrail, setPreviewTrail] = useState<TrailId>(
+    isCreditsMode ? profile.selectedTrail : visibleTrails[0] ?? 'PLASMA_CRIMSON'
+  );
+  const [previewHud, setPreviewHud] = useState<HudThemeId>(
+    isCreditsMode ? profile.selectedHudTheme : visibleHudThemes[0] ?? 'HUD_CYBER'
+  );
+  const [previewBundleId, setPreviewBundleId] = useState<string>(PREMIUM_BUNDLES[0].id);
 
   const tabs: Array<{ id: CatalogCategory; label: string; icon: typeof Plane }> = isCreditsMode
     ? [
         { id: 'PLANES', label: '3D Planes', icon: Plane },
-        { id: 'TYPOGRAPHY', label: 'Typography', icon: Type },
+        { id: 'TOPOGRAPHY', label: 'Topography', icon: Mountain },
         { id: 'TRAILS', label: 'Plasma Trails', icon: Flame },
         { id: 'HUD', label: 'HUD Themes', icon: Gauge },
       ]
     : [
         { id: 'PLANES', label: '3D Planes', icon: Plane },
-        { id: 'TYPOGRAPHY', label: 'Typography', icon: Type },
+        { id: 'TOPOGRAPHY', label: 'Topography', icon: Mountain },
         { id: 'TRAILS', label: 'Plasma Trails', icon: Flame },
         { id: 'HUD', label: 'HUD Themes', icon: Gauge },
         { id: 'BUNDLES', label: 'Value Bundles', icon: Package },
       ];
 
-  const visiblePlanes = PLANE_ORDER.filter((id) => {
-    const spec = PLANE_PRESETS[id];
-    return isCreditsMode
-      ? spec.purchaseType !== 'IAP' || profile.ownedPlanes.includes(id)
-      : spec.purchaseType === 'IAP';
-  });
+  // Derive 3D Stage Display configuration for active category & inspected item
+  const stageConfig = useMemo(() => {
+    if (category === 'TOPOGRAPHY') {
+      const t = TOPOGRAPHY_PRESETS[previewTopo];
+      return {
+        stageMode: 'TOPOGRAPHY' as StageMode,
+        planeId: profile.selectedPlane,
+        trailId: profile.selectedTrail,
+        topoId: previewTopo,
+        hudId: profile.selectedHudTheme,
+        title: t.label,
+        subtitle: t.summary,
+        tierLabel: t.tier,
+        tierClass: TIER_BADGE_CLASSES[t.tier],
+        badgeText: t.purchaseType === 'IAP' ? t.priceUsd : t.priceCredits > 0 ? `${t.priceCredits.toLocaleString()} SC` : 'Starter',
+      };
+    }
+    if (category === 'TRAILS') {
+      const tr = TRAIL_PRESETS[previewTrail];
+      return {
+        stageMode: 'CRAFT' as StageMode,
+        planeId: profile.selectedPlane,
+        trailId: previewTrail,
+        topoId: profile.selectedTopography,
+        hudId: profile.selectedHudTheme,
+        title: tr.label,
+        subtitle: tr.summary,
+        tierLabel: tr.tier,
+        tierClass: TIER_BADGE_CLASSES[tr.tier],
+        badgeText: tr.purchaseType === 'IAP' ? tr.priceUsd : tr.priceCredits > 0 ? `${tr.priceCredits.toLocaleString()} SC` : 'Starter',
+      };
+    }
+    if (category === 'HUD') {
+      const h = HUD_THEME_PRESETS[previewHud];
+      return {
+        stageMode: 'HUD' as StageMode,
+        planeId: profile.selectedPlane,
+        trailId: profile.selectedTrail,
+        topoId: profile.selectedTopography,
+        hudId: previewHud,
+        title: `${h.label} HUD`,
+        subtitle: h.summary,
+        tierLabel: h.tier,
+        tierClass: TIER_BADGE_CLASSES[h.tier],
+        badgeText: h.purchaseType === 'IAP' ? h.priceUsd : h.priceCredits > 0 ? `${h.priceCredits.toLocaleString()} SC` : 'Starter',
+      };
+    }
+    if (category === 'BUNDLES') {
+      const b = PREMIUM_BUNDLES.find((x) => x.id === previewBundleId) ?? PREMIUM_BUNDLES[0];
+      if (b.topographies && b.topographies.length > 0) {
+        return {
+          stageMode: 'TOPOGRAPHY' as StageMode,
+          planeId: profile.selectedPlane,
+          trailId: profile.selectedTrail,
+          topoId: b.topographies[b.topographies.length - 1],
+          hudId: profile.selectedHudTheme,
+          title: b.name,
+          subtitle: b.tagline,
+          tierLabel: b.badge,
+          tierClass: 'text-emerald-300',
+          badgeText: b.priceUsd,
+        };
+      }
+      if (b.planes && b.planes.length > 0) {
+        return {
+          stageMode: 'CRAFT' as StageMode,
+          planeId: b.planes[b.planes.length - 1],
+          trailId: 'PLASMA_GOLD_NOVA' as TrailId,
+          topoId: profile.selectedTopography,
+          hudId: profile.selectedHudTheme,
+          title: b.name,
+          subtitle: 'Featuring Apex Valhalla + all 4 other premium IAP aircraft',
+          tierLabel: b.badge,
+          tierClass: 'text-emerald-300',
+          badgeText: b.priceUsd,
+        };
+      }
+      return {
+        stageMode: b.hudThemes ? ('HUD' as StageMode) : ('CRAFT' as StageMode),
+        planeId: profile.selectedPlane,
+        trailId: b.trails?.[b.trails.length - 1] ?? profile.selectedTrail,
+        topoId: profile.selectedTopography,
+        hudId: b.hudThemes?.[b.hudThemes.length - 1] ?? profile.selectedHudTheme,
+        title: b.name,
+        subtitle: b.tagline,
+        tierLabel: b.badge,
+        tierClass: 'text-emerald-300',
+        badgeText: b.priceUsd,
+      };
+    }
+    const p = PLANE_PRESETS[previewPlane];
+    return {
+      stageMode: 'CRAFT' as StageMode,
+      planeId: previewPlane,
+      trailId: profile.selectedTrail,
+      topoId: profile.selectedTopography,
+      hudId: profile.selectedHudTheme,
+      title: p.label,
+      subtitle: `${p.perkLabel} — ${p.summary}`,
+      tierLabel: p.tier,
+      tierClass: TIER_BADGE_CLASSES[p.tier],
+      badgeText: p.purchaseType === 'IAP' ? p.priceUsd : p.priceCredits > 0 ? `${p.priceCredits.toLocaleString()} SC` : 'Starter',
+    };
+  }, [
+    category,
+    previewPlane,
+    previewTopo,
+    previewTrail,
+    previewHud,
+    previewBundleId,
+    profile.selectedPlane,
+    profile.selectedTrail,
+    profile.selectedTopography,
+    profile.selectedHudTheme,
+  ]);
 
-  const visibleFonts = FONT_PACK_ORDER.filter((id) => {
-    const spec = FONT_PACK_PRESETS[id];
-    return isCreditsMode
-      ? spec.purchaseType !== 'IAP' || profile.ownedFonts.includes(id)
-      : spec.purchaseType === 'IAP';
-  });
-
-  const visibleTrails = TRAIL_ORDER.filter((id) => {
-    const spec = TRAIL_PRESETS[id];
-    return isCreditsMode
-      ? spec.purchaseType !== 'IAP' || profile.ownedTrails.includes(id)
-      : spec.purchaseType === 'IAP';
-  });
-
-  const visibleHudThemes = HUD_THEME_ORDER.filter((id) => {
-    const spec = HUD_THEME_PRESETS[id];
-    return isCreditsMode
-      ? spec.purchaseType !== 'IAP' || profile.ownedHudThemes.includes(id)
-      : spec.purchaseType === 'IAP';
-  });
+  const upgrades = useMemo(() => extractUpgrades(profile), [profile]);
+  const equippedBonuses = useMemo(
+    () =>
+      computeLoadoutBonuses({
+        planeId: profile.selectedPlane,
+        topographyId: profile.selectedTopography,
+        trailId: profile.selectedTrail,
+        hudThemeId: profile.selectedHudTheme,
+        upgrades,
+        hasSolarPass: profile.hasSolarPass,
+      }),
+    [
+      profile.selectedPlane,
+      profile.selectedTopography,
+      profile.selectedTrail,
+      profile.selectedHudTheme,
+      upgrades,
+      profile.hasSolarPass,
+    ]
+  );
+  const previewBonuses = useMemo(
+    () =>
+      computeLoadoutBonuses({
+        planeId: stageConfig.planeId,
+        topographyId: stageConfig.topoId,
+        trailId: stageConfig.trailId,
+        hudThemeId: stageConfig.hudId,
+        upgrades,
+        hasSolarPass: profile.hasSolarPass,
+      }),
+    [
+      stageConfig.planeId,
+      stageConfig.topoId,
+      stageConfig.trailId,
+      stageConfig.hudId,
+      upgrades,
+      profile.hasSolarPass,
+    ]
+  );
+  const pwrDelta = previewBonuses.powerRating - equippedBonuses.powerRating;
+  const scDelta = Number((previewBonuses.creditMult - equippedBonuses.creditMult).toFixed(2));
 
   return (
     <div className="space-y-4">
@@ -183,8 +300,8 @@ export function PremiumCatalogPanel({
           </h3>
           <p className="text-xs text-slate-400">
             {isCreditsMode
-              ? 'Buy with earned Solar Credits (SC) or equip any owned aircraft, font, trail, or HUD theme.'
-              : 'Exclusive premium items unlocked via direct real-money IAP checkout only.'}
+              ? 'Preview any aircraft, 3D topography landscape, plasma trail, or HUD theme live before unlocking with Solar Credits.'
+              : 'Inspect every premium aircraft & 3D landscape on the live turntable stage. Direct real-money checkout only.'}
           </p>
         </div>
         {isCreditsMode && onOpenStore && (
@@ -222,6 +339,76 @@ export function PremiumCatalogPanel({
         })}
       </div>
 
+      {/* Interactive 3D Stage Display */}
+      <ItemStagePreview
+        mode={stageConfig.stageMode}
+        planeId={stageConfig.planeId}
+        liveryId={profile.selectedLivery}
+        trailId={stageConfig.trailId}
+        topographyId={stageConfig.topoId}
+        hudThemeId={stageConfig.hudId}
+        title={stageConfig.title}
+        subtitle={stageConfig.subtitle}
+        tierLabel={stageConfig.tierLabel}
+        tierClass={stageConfig.tierClass}
+        badgeText={stageConfig.badgeText}
+      />
+
+      {/* Live Preview vs Equipped Performance Telemetry Strip */}
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-[#121622] px-3.5 py-2.5 sm:grid-cols-5">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Power Rating
+          </div>
+          <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-sm font-bold text-white tabular-nums">
+            <span>{previewBonuses.powerRating}</span>
+            {pwrDelta !== 0 && (
+              <span className={`text-[10px] ${pwrDelta > 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                {pwrDelta > 0 ? `+${pwrDelta}` : pwrDelta}
+              </span>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Stacked SC×
+          </div>
+          <div className="mt-0.5 flex items-baseline gap-1.5 font-mono text-sm font-bold text-amber-300 tabular-nums">
+            <span>{previewBonuses.creditMult}×</span>
+            {scDelta !== 0 && (
+              <span className={`text-[10px] ${scDelta > 0 ? 'text-emerald-300' : 'text-rose-400'}`}>
+                {scDelta > 0 ? `+${scDelta}×` : `${scDelta}×`}
+              </span>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Max Shields
+          </div>
+          <div className="mt-0.5 font-mono text-sm font-bold text-emerald-300 tabular-nums">
+            {previewBonuses.maxShields}
+            {previewBonuses.shieldRegenSec > 0 ? ' +Regen' : ''}
+          </div>
+        </div>
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Hull Armor
+          </div>
+          <div className="mt-0.5 font-mono text-sm font-bold text-sky-300 tabular-nums">
+            -{Math.round((1 - previewBonuses.hullWearMult) * 100)}% wear
+          </div>
+        </div>
+        <div className="col-span-2 sm:col-span-1">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            Access Tier
+          </div>
+          <div className="mt-0.5 truncate font-mono text-xs font-bold text-yellow-200">
+            {previewBonuses.accessLabel}
+          </div>
+        </div>
+      </div>
+
       {/* === 3D PLANES === */}
       {category === 'PLANES' && (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
@@ -229,6 +416,7 @@ export function PremiumCatalogPanel({
             const plane = PLANE_PRESETS[id];
             const owned = profile.ownedPlanes.includes(id);
             const equipped = profile.selectedPlane === id;
+            const inspecting = previewPlane === id;
             const canAffordSc = profile.credits >= plane.priceCredits;
             const busy = checkoutBusyId === plane.productId;
             const iapProduct: StoreProduct = {
@@ -244,43 +432,112 @@ export function PremiumCatalogPanel({
             return (
               <div
                 key={id}
-                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
-                  equipped
+                onClick={() => setPreviewPlane(id)}
+                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors cursor-pointer ${
+                  inspecting
                     ? 'border-amber-400 bg-[#1e2336]'
-                    : 'border-white/10 bg-[#181d2c]'
+                    : equipped
+                      ? 'border-emerald-400/50 bg-[#1a2232]'
+                      : 'border-white/10 bg-[#181d2c] hover:border-white/25'
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span className={TIER_BADGE_CLASSES[plane.tier]}>{plane.tier}</span>
                       <span className="text-slate-600">·</span>
-                      <span className="font-mono text-slate-400">{plane.codename}</span>
-                      {plane.purchaseType === 'IAP' && (
-                        <>
-                          <span className="text-slate-600">·</span>
-                          <span className="text-yellow-300">IAP Exclusive</span>
-                        </>
+                      <span className="truncate font-mono text-slate-400">{plane.codename}</span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                        inspecting ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      {inspecting ? 'On Stage' : 'Preview 3D'}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <div className="font-display text-base font-bold text-white">{plane.label}</div>
+                    <span className="font-mono text-[11px] font-bold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+                      PWR {plane.powerRating}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-300">{plane.summary}</p>
+
+                  {/* Compact Visual Stat Comparison Bars */}
+                  <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px]">
+                    <div>
+                      <div className="flex justify-between font-mono text-slate-400">
+                        <span>Speed</span>
+                        <span className="text-white">+{Math.round(plane.bonusCruiseSpeed * 100)}%</span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 overflow-hidden rounded-xs bg-slate-800">
+                        <div
+                          className="h-full bg-amber-400"
+                          style={{ width: `${Math.min(100, 26 + (plane.bonusCruiseSpeed / 0.34) * 74)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between font-mono text-slate-400">
+                        <span>Shields</span>
+                        <span className="text-emerald-300">+{plane.bonusShields}</span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 overflow-hidden rounded-xs bg-slate-800">
+                        <div
+                          className="h-full bg-emerald-400"
+                          style={{ width: `${Math.min(100, 20 + (plane.bonusShields / 4) * 80)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between font-mono text-slate-400">
+                        <span>Armor</span>
+                        <span className="text-sky-300">-{Math.round(plane.hullWearReduction * 100)}%</span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 overflow-hidden rounded-xs bg-slate-800">
+                        <div
+                          className="h-full bg-sky-400"
+                          style={{ width: `${Math.min(100, 14 + (plane.hullWearReduction / 0.7) * 86)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between font-mono text-slate-400">
+                        <span>SC Yield</span>
+                        <span className="text-yellow-300">{plane.creditMultiplier}×</span>
+                      </div>
+                      <div className="mt-0.5 h-1.5 overflow-hidden rounded-xs bg-slate-800">
+                        <div
+                          className="h-full bg-yellow-300"
+                          style={{ width: `${Math.min(100, 22 + ((plane.creditMultiplier - 1) / 1.6) * 78)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 font-mono text-[11px] font-semibold text-teal-300">
+                    {plane.perkLabel}
+                  </div>
+                  {(plane.accessBadge || plane.repairDiscount > 0) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] font-semibold text-yellow-200">
+                      {plane.accessBadge && <span>★ {plane.accessBadge}</span>}
+                      {plane.repairDiscount > 0 && (
+                        <span className="text-slate-300">
+                          · -{Math.round(plane.repairDiscount * 100)}% SC Repairs
+                        </span>
                       )}
                     </div>
-                    <div className="mt-0.5 font-display text-base font-bold text-white">
-                      {plane.label}
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-300">
-                      {plane.summary}
-                    </p>
-                    <div className="mt-2 font-mono text-[11px] font-semibold text-teal-300">
-                      {plane.perkLabel}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-white/8 bg-[#101420] p-1.5">
-                    <PlaneSilhouette id={id} accent={plane.accent} />
-                  </div>
+                  )}
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div
+                  className="mt-4 flex items-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {equipped ? (
-                    <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400/16 py-2 text-xs font-bold text-amber-300">
+                    <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-400/16 py-2 text-xs font-bold text-emerald-300 whitespace-nowrap">
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Active Aircraft</span>
                     </div>
@@ -307,25 +564,14 @@ export function PremiumCatalogPanel({
                       <span>Unlock · {plane.priceCredits.toLocaleString()} SC</span>
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onPurchaseProduct(iapProduct, false)}
-                        className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                      >
-                        {busy ? 'Opening Checkout...' : `Buy ${plane.priceUsd}`}
-                      </button>
-                      {!stripeConfigured && (
-                        <button
-                          type="button"
-                          onClick={() => onPurchaseProduct(iapProduct, true)}
-                          className="w-full rounded-lg border border-white/12 bg-white/5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/12 cursor-pointer whitespace-nowrap"
-                        >
-                          Test Unlock (No Charge)
-                        </button>
-                      )}
-                    </>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onPurchaseProduct(iapProduct)}
+                      className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {busy ? 'Opening Checkout...' : `Buy ${plane.priceUsd}`}
+                    </button>
                   )}
                 </div>
               </div>
@@ -334,80 +580,95 @@ export function PremiumCatalogPanel({
         </div>
       )}
 
-      {/* === TYPOGRAPHY === */}
-      {category === 'TYPOGRAPHY' && (
+      {/* === 3D TOPOGRAPHY / LANDSCAPES === */}
+      {category === 'TOPOGRAPHY' && (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {visibleFonts.map((id) => {
-            const pack = FONT_PACK_PRESETS[id];
-            const owned = profile.ownedFonts.includes(id);
-            const equipped = profile.selectedFont === id;
-            const canAffordSc = profile.credits >= pack.priceCredits;
-            const busy = checkoutBusyId === pack.productId;
+          {visibleTopographies.map((id) => {
+            const topo = TOPOGRAPHY_PRESETS[id];
+            const owned = profile.ownedTopographies.includes(id);
+            const equipped = profile.selectedTopography === id;
+            const inspecting = previewTopo === id;
+            const canAffordSc = profile.credits >= topo.priceCredits;
+            const busy = checkoutBusyId === topo.productId;
             const iapProduct: StoreProduct = {
-              id: pack.productId,
-              name: `${pack.label} Typography`,
-              tagline: pack.summary,
-              priceUsd: pack.priceUsd,
-              amountCents: pack.amountCents,
+              id: topo.productId,
+              name: `${topo.label} Topography`,
+              tagline: topo.summary,
+              priceUsd: topo.priceUsd,
+              amountCents: topo.amountCents,
               credits: 0,
-              fonts: [id],
+              topographies: [id],
             };
 
             return (
               <div
                 key={id}
-                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors ${
-                  equipped
+                onClick={() => setPreviewTopo(id)}
+                className={`flex flex-col justify-between rounded-xl border p-4 transition-colors cursor-pointer ${
+                  inspecting
                     ? 'border-amber-400 bg-[#1e2336]'
-                    : 'border-white/10 bg-[#181d2c]'
+                    : equipped
+                      ? 'border-emerald-400/50 bg-[#1a2232]'
+                      : 'border-white/10 bg-[#181d2c] hover:border-white/25'
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className={`font-semibold ${TIER_BADGE_CLASSES[pack.tier]}`}>
-                      {pack.tier} Font Pack
-                      {pack.purchaseType === 'IAP' ? ' · IAP' : ''}
-                    </span>
-                    <span className="font-semibold text-white">{pack.label}</span>
-                  </div>
-
-                  {/* Live font specimen rendered in the actual Google Font */}
-                  <div className="mt-2.5 overflow-hidden rounded-lg border border-white/10 bg-[#0d1018] px-3.5 py-3 text-center">
-                    <div
-                      className={`truncate font-bold ${
-                        id === 'PRESS_START_RETRO' ? 'text-xs leading-6' : 'text-lg'
-                      } ${pack.gradientTitle ? 'title-royal-gold' : 'text-white'}`}
-                      style={{
-                        fontFamily: pack.displayStack,
-                        letterSpacing: pack.letterSpacing,
-                      }}
-                    >
-                      {pack.sample}
+                  <div
+                    className="h-3 w-full rounded-full border border-white/15"
+                    style={{ background: topo.swatch }}
+                    aria-hidden="true"
+                  />
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-semibold">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className={TIER_BADGE_CLASSES[topo.tier]}>{topo.tier}</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="truncate font-mono text-slate-400">{topo.regionTag}</span>
                     </div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap shrink-0 ${
+                        inspecting ? 'text-amber-300' : 'text-slate-400'
+                      }`}
+                    >
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      {inspecting ? 'On Stage' : 'Preview 3D'}
+                    </span>
                   </div>
-
-                  <p className="mt-2 text-xs text-slate-400">{pack.summary}</p>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <span className="font-display text-base font-bold text-white">
+                      {topo.label}
+                    </span>
+                    <span className="font-mono text-[10px] text-sky-300 whitespace-nowrap shrink-0">
+                      {topo.elevationLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-300">{topo.summary}</p>
+                  <div className="mt-2 font-mono text-[11px] font-semibold text-amber-300">
+                    {topo.perkLabel}
+                  </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div
+                  className="mt-4 flex items-center gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {equipped ? (
-                    <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-400/16 py-2 text-xs font-bold text-amber-300">
+                    <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-400/16 py-2 text-xs font-bold text-emerald-300 whitespace-nowrap">
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Active Typography</span>
+                      <span>Active Landscape</span>
                     </div>
                   ) : owned ? (
                     <button
                       type="button"
-                      onClick={() => onEquipOrBuyFont(id)}
+                      onClick={() => onEquipOrBuyTopography(id)}
                       className="w-full rounded-lg border border-white/15 bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/18 cursor-pointer whitespace-nowrap"
                     >
-                      Apply Font Pack
+                      Deploy Landscape
                     </button>
                   ) : isCreditsMode ? (
                     <button
                       type="button"
                       disabled={!canAffordSc}
-                      onClick={() => onEquipOrBuyFont(id)}
+                      onClick={() => onEquipOrBuyTopography(id)}
                       className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
                         canAffordSc
                           ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
@@ -415,28 +676,17 @@ export function PremiumCatalogPanel({
                       }`}
                     >
                       <Coins className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Unlock · {pack.priceCredits.toLocaleString()} SC</span>
+                      <span>Unlock · {topo.priceCredits.toLocaleString()} SC</span>
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onPurchaseProduct(iapProduct, false)}
-                        className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                      >
-                        {busy ? 'Opening Checkout...' : `Buy ${pack.priceUsd}`}
-                      </button>
-                      {!stripeConfigured && (
-                        <button
-                          type="button"
-                          onClick={() => onPurchaseProduct(iapProduct, true)}
-                          className="w-full rounded-lg border border-white/12 bg-white/5 py-1.5 text-[11px] font-medium text-slate-300 hover:bg-white/12 cursor-pointer whitespace-nowrap"
-                        >
-                          Test Unlock (No Charge)
-                        </button>
-                      )}
-                    </>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onPurchaseProduct(iapProduct)}
+                      className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {busy ? 'Opening Checkout...' : `Buy ${topo.priceUsd}`}
+                    </button>
                   )}
                 </div>
               </div>
@@ -452,6 +702,7 @@ export function PremiumCatalogPanel({
             const trail = TRAIL_PRESETS[id];
             const owned = profile.ownedTrails.includes(id);
             const equipped = profile.selectedTrail === id;
+            const inspecting = previewTrail === id;
             const canAffordSc = profile.credits >= trail.priceCredits;
             const busy = checkoutBusyId === trail.productId;
             const iapProduct: StoreProduct = {
@@ -467,10 +718,13 @@ export function PremiumCatalogPanel({
             return (
               <div
                 key={id}
-                className={`flex flex-col justify-between rounded-xl border p-4 ${
-                  equipped
+                onClick={() => setPreviewTrail(id)}
+                className={`flex flex-col justify-between rounded-xl border p-4 cursor-pointer transition-colors ${
+                  inspecting
                     ? 'border-amber-400 bg-[#1e2336]'
-                    : 'border-white/10 bg-[#181d2c]'
+                    : equipped
+                      ? 'border-emerald-400/50 bg-[#1a2232]'
+                      : 'border-white/10 bg-[#181d2c] hover:border-white/25'
                 }`}
               >
                 <div>
@@ -485,22 +739,24 @@ export function PremiumCatalogPanel({
                     </span>
                     <span className={`text-[10px] font-semibold ${TIER_BADGE_CLASSES[trail.tier]}`}>
                       {trail.tier}
-                      {trail.purchaseType === 'IAP' ? ' · IAP' : ''}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">{trail.summary}</p>
+                  <div className="mt-2 font-mono text-[10px] font-semibold text-teal-300">
+                    {trail.perkLabel}
+                  </div>
                 </div>
 
-                <div className="mt-4 flex flex-col gap-1.5">
+                <div className="mt-4" onClick={(e) => e.stopPropagation()}>
                   {equipped ? (
-                    <div className="rounded-lg bg-amber-400/16 py-1.5 text-center text-xs font-bold text-amber-300">
+                    <div className="rounded-lg bg-emerald-400/16 py-1.5 text-center text-xs font-bold text-emerald-300 whitespace-nowrap">
                       Equipped
                     </div>
                   ) : owned ? (
                     <button
                       type="button"
                       onClick={() => onEquipOrBuyTrail(id)}
-                      className="rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs font-semibold text-white hover:bg-white/18 cursor-pointer"
+                      className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs font-semibold text-white hover:bg-white/18 cursor-pointer whitespace-nowrap"
                     >
                       Equip Trail
                     </button>
@@ -509,7 +765,7 @@ export function PremiumCatalogPanel({
                       type="button"
                       disabled={!canAffordSc}
                       onClick={() => onEquipOrBuyTrail(id)}
-                      className={`inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-xs font-bold tabular-nums ${
+                      className={`inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
                         canAffordSc
                           ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
                           : 'bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -519,25 +775,14 @@ export function PremiumCatalogPanel({
                       <span>{trail.priceCredits.toLocaleString()} SC</span>
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onPurchaseProduct(iapProduct, false)}
-                        className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer disabled:opacity-50"
-                      >
-                        {busy ? 'Opening...' : `Buy ${trail.priceUsd}`}
-                      </button>
-                      {!stripeConfigured && (
-                        <button
-                          type="button"
-                          onClick={() => onPurchaseProduct(iapProduct, true)}
-                          className="rounded-lg border border-white/12 bg-white/5 py-1 text-[10px] font-medium text-slate-300 hover:bg-white/12 cursor-pointer"
-                        >
-                          Test Unlock
-                        </button>
-                      )}
-                    </>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onPurchaseProduct(iapProduct)}
+                      className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {busy ? 'Opening...' : `Buy ${trail.priceUsd}`}
+                    </button>
                   )}
                 </div>
               </div>
@@ -553,6 +798,7 @@ export function PremiumCatalogPanel({
             const theme = HUD_THEME_PRESETS[id];
             const owned = profile.ownedHudThemes.includes(id);
             const equipped = profile.selectedHudTheme === id;
+            const inspecting = previewHud === id;
             const canAffordSc = profile.credits >= theme.priceCredits;
             const busy = checkoutBusyId === theme.productId;
             const iapProduct: StoreProduct = {
@@ -568,21 +814,23 @@ export function PremiumCatalogPanel({
             return (
               <div
                 key={id}
-                className={`flex flex-col justify-between rounded-xl border p-4 ${
-                  equipped
+                onClick={() => setPreviewHud(id)}
+                className={`flex flex-col justify-between rounded-xl border p-4 cursor-pointer transition-colors ${
+                  inspecting
                     ? 'border-amber-400 bg-[#1e2336]'
-                    : 'border-white/10 bg-[#181d2c]'
+                    : equipped
+                      ? 'border-emerald-400/50 bg-[#1a2232]'
+                      : 'border-white/10 bg-[#181d2c] hover:border-white/25'
                 }`}
               >
                 <div>
-                  {/* Mini HUD telemetry swatch preview */}
                   <div className="rounded-lg border border-white/10 bg-[#0d1018] p-2.5">
                     <div className="flex items-center justify-between">
                       <span className={`font-mono text-sm font-bold ${theme.scoreClass}`}>
-                        12,480
+                        48,920
                       </span>
                       <span className={`font-display text-xs font-bold ${theme.comboClass}`}>
-                        6x
+                        6×
                       </span>
                     </div>
                     <div className="mt-2 flex gap-1">
@@ -601,22 +849,24 @@ export function PremiumCatalogPanel({
                     </span>
                     <span className={`text-[10px] font-semibold ${TIER_BADGE_CLASSES[theme.tier]}`}>
                       {theme.tier}
-                      {theme.purchaseType === 'IAP' ? ' · IAP' : ''}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">{theme.summary}</p>
+                  <div className="mt-2 font-mono text-[10px] font-semibold text-amber-300">
+                    {theme.perkLabel}
+                  </div>
                 </div>
 
-                <div className="mt-4 flex flex-col gap-1.5">
+                <div className="mt-4" onClick={(e) => e.stopPropagation()}>
                   {equipped ? (
-                    <div className="rounded-lg bg-amber-400/16 py-1.5 text-center text-xs font-bold text-amber-300">
+                    <div className="rounded-lg bg-emerald-400/16 py-1.5 text-center text-xs font-bold text-emerald-300 whitespace-nowrap">
                       Active Theme
                     </div>
                   ) : owned ? (
                     <button
                       type="button"
                       onClick={() => onEquipOrBuyHudTheme(id)}
-                      className="rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs font-semibold text-white hover:bg-white/18 cursor-pointer"
+                      className="w-full rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs font-semibold text-white hover:bg-white/18 cursor-pointer whitespace-nowrap"
                     >
                       Apply Theme
                     </button>
@@ -625,7 +875,7 @@ export function PremiumCatalogPanel({
                       type="button"
                       disabled={!canAffordSc}
                       onClick={() => onEquipOrBuyHudTheme(id)}
-                      className={`inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-xs font-bold tabular-nums ${
+                      className={`inline-flex w-full items-center justify-center gap-1 rounded-lg py-1.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
                         canAffordSc
                           ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
                           : 'bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -635,25 +885,14 @@ export function PremiumCatalogPanel({
                       <span>{theme.priceCredits.toLocaleString()} SC</span>
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onPurchaseProduct(iapProduct, false)}
-                        className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer disabled:opacity-50"
-                      >
-                        {busy ? 'Opening...' : `Buy ${theme.priceUsd}`}
-                      </button>
-                      {!stripeConfigured && (
-                        <button
-                          type="button"
-                          onClick={() => onPurchaseProduct(iapProduct, true)}
-                          className="rounded-lg border border-white/12 bg-white/5 py-1 text-[10px] font-medium text-slate-300 hover:bg-white/12 cursor-pointer"
-                        >
-                          Test Unlock
-                        </button>
-                      )}
-                    </>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onPurchaseProduct(iapProduct)}
+                      className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {busy ? 'Opening...' : `Buy ${theme.priceUsd}`}
+                    </button>
                   )}
                 </div>
               </div>
@@ -664,12 +903,14 @@ export function PremiumCatalogPanel({
 
       {/* === VALUE BUNDLES (IAP ONLY) === */}
       {!isCreditsMode && category === 'BUNDLES' && (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {PREMIUM_BUNDLES.map((bundle) => {
             const busy = checkoutBusyId === bundle.id;
+            const inspecting = previewBundleId === bundle.id;
             const allOwned =
+              !bundle.restoresHull &&
               (bundle.planes?.every((p) => profile.ownedPlanes.includes(p)) ?? true) &&
-              (bundle.fonts?.every((f) => profile.ownedFonts.includes(f)) ?? true) &&
+              (bundle.topographies?.every((t) => profile.ownedTopographies.includes(t)) ?? true) &&
               (bundle.trails?.every((t) => profile.ownedTrails.includes(t)) ?? true) &&
               (bundle.hudThemes?.every((h) => profile.ownedHudThemes.includes(h)) ?? true);
             const iapProduct: StoreProduct = {
@@ -679,8 +920,9 @@ export function PremiumCatalogPanel({
               priceUsd: bundle.priceUsd,
               amountCents: bundle.amountCents,
               credits: bundle.credits,
+              restoresHull: bundle.restoresHull,
               planes: bundle.planes,
-              fonts: bundle.fonts,
+              topographies: bundle.topographies,
               trails: bundle.trails,
               hudThemes: bundle.hudThemes,
             };
@@ -688,7 +930,10 @@ export function PremiumCatalogPanel({
             return (
               <div
                 key={bundle.id}
-                className="flex flex-col justify-between rounded-xl border border-amber-400/35 bg-gradient-to-b from-[#232032] to-[#161a28] p-4"
+                onClick={() => setPreviewBundleId(bundle.id)}
+                className={`flex flex-col justify-between rounded-xl border bg-gradient-to-b from-[#232032] to-[#161a28] p-4 cursor-pointer transition-colors ${
+                  inspecting ? 'border-amber-400' : 'border-amber-400/35 hover:border-amber-400/70'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -717,32 +962,25 @@ export function PremiumCatalogPanel({
                   </ul>
                 </div>
 
-                <div className="mt-4 flex flex-col gap-1.5">
+                <div className="mt-4" onClick={(e) => e.stopPropagation()}>
                   {allOwned ? (
-                    <div className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 py-2 text-xs font-bold text-emerald-300">
+                    <div className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 py-2 text-xs font-bold text-emerald-300 whitespace-nowrap">
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>All Items Owned</span>
                     </div>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onPurchaseProduct(iapProduct, false)}
-                        className="w-full rounded-lg bg-amber-400 py-2.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer disabled:opacity-50"
-                      >
-                        {busy ? 'Starting Checkout...' : `Buy Bundle · ${bundle.priceUsd}`}
-                      </button>
-                      {!stripeConfigured && (
-                        <button
-                          type="button"
-                          onClick={() => onPurchaseProduct(iapProduct, true)}
-                          className="w-full rounded-lg border border-white/15 bg-white/8 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/15 cursor-pointer"
-                        >
-                          Test Unlock Bundle (No Charge)
-                        </button>
-                      )}
-                    </>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onPurchaseProduct(iapProduct)}
+                      className="w-full rounded-lg bg-amber-400 py-2.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {busy
+                        ? 'Starting Checkout...'
+                        : bundle.restoresHull
+                          ? `Buy Instant Overhaul · ${bundle.priceUsd}`
+                          : `Buy Bundle · ${bundle.priceUsd}`}
+                    </button>
                   )}
                 </div>
               </div>

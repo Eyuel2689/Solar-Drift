@@ -221,7 +221,9 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export function createSkyTexture(preset: BiomePreset): THREE.CanvasTexture {
+export function createSkyTexture(
+  preset: Pick<BiomePreset, 'skyTop' | 'skyMid' | 'skyHorizon' | 'sunColor'>
+): THREE.CanvasTexture {
   const w = 1024;
   const h = 512;
   const canvas = document.createElement('canvas');

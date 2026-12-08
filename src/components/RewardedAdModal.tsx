@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Gift, Tv, X } from 'lucide-react';
-import { ADMOB_CONFIG, RewardedAdRequest } from '../solar/ads';
+import { RewardedAdRequest } from '../solar/ads';
 
 interface RewardedAdModalProps {
   request: RewardedAdRequest;
@@ -96,8 +96,8 @@ export function RewardedAdModal({ request, onComplete, onCancel }: RewardedAdMod
           </div>
 
           <div className="mt-3 flex items-center justify-between text-[11px] text-slate-400">
-            <span>AdMob Unit</span>
-            <span className="font-mono text-slate-300">{ADMOB_CONFIG.rewardedAdUnitId}</span>
+            <span>Sponsored Reward</span>
+            <span className="font-mono text-emerald-300">Verified Delivery</span>
           </div>
 
           <div className="mt-4 flex items-center gap-2.5">

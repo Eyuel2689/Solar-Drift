@@ -1,17 +1,27 @@
 /**
  * AdMob Rewarded Ad configuration & cross-platform bridge.
- * Note: AdMob App IDs and Ad Unit IDs are public client identifiers.
- * Native mobile wrappers (Capacitor / Cordova / Android WebView bridge) use the
- * real Google Mobile Ads SDK; standard web browsers run the interactive fallback overlay.
+ * - APK test builds set VITE_ADMOB_TEST_MODE="true" and use Google's official test ad unit ID.
+ * - Google Play AAB production builds set VITE_ADMOB_TEST_MODE="false" and use Solar Drift's live ad unit ID.
+ * Keep AdMob identifiers internal — never display them in the game UI.
  */
 
+export const GOOGLE_TEST_ADMOB_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
+export const GOOGLE_TEST_REWARDED_AD_UNIT_ID = 'ca-app-pub-3940256099942544/5224354917';
+export const PROD_ADMOB_APP_ID = 'ca-app-pub-7953133690157762~2347543188';
+export const PROD_ADMOB_REWARDED_AD_UNIT_ID = 'ca-app-pub-7953133690157762/4143840585';
+
+const isTestMode =
+  String(import.meta.env.VITE_ADMOB_TEST_MODE || '').trim().toLowerCase() === 'true';
+
 export const ADMOB_CONFIG = {
-  appId:
-    (import.meta.env.VITE_ADMOB_APP_ID as string | undefined)?.trim() ||
-    'ca-app-pub-7953133690157762~2347543188',
-  rewardedAdUnitId:
-    (import.meta.env.VITE_ADMOB_REWARDED_UNIT_ID as string | undefined)?.trim() ||
-    'ca-app-pub-7953133690157762/4143840585',
+  isTesting: isTestMode,
+  appId: isTestMode
+    ? GOOGLE_TEST_ADMOB_APP_ID
+    : (import.meta.env.VITE_ADMOB_APP_ID as string | undefined)?.trim() || PROD_ADMOB_APP_ID,
+  rewardedAdUnitId: isTestMode
+    ? GOOGLE_TEST_REWARDED_AD_UNIT_ID
+    : (import.meta.env.VITE_ADMOB_REWARDED_UNIT_ID as string | undefined)?.trim() ||
+      PROD_ADMOB_REWARDED_AD_UNIT_ID,
   publisherId: 'pub-7953133690157762',
 } as const;
 
@@ -20,7 +30,8 @@ export type RewardedPlacement =
   | 'DOUBLE_RUN_CREDITS'
   | 'LUCKY_WHEEL_SPIN'
   | 'OVERDRIVE_HEADSTART'
-  | 'STORE_FUEL_DROP';
+  | 'STORE_FUEL_DROP'
+  | 'HULL_REPAIR';
 
 export interface RewardedAdRequest {
   placement: RewardedPlacement;
@@ -30,6 +41,7 @@ export interface RewardedAdRequest {
 }
 
 interface NativeCapacitorAdMob {
+  initialize?: (opts?: { initializeForTesting?: boolean }) => Promise<unknown>;
   prepareRewardVideoAd?: (opts: { adId: string; isTesting?: boolean }) => Promise<unknown>;
   showRewardVideoAd?: () => Promise<{ type?: string; amount?: number }>;
 }
@@ -52,6 +64,8 @@ function getGlobalWindow() {
     AndroidAdMob?: NativeAndroidBridge;
   };
 }
+
+let capacitorAdMobInitialized = false;
 
 export function isNativeAdMobAvailable(): boolean {
   if (typeof window === 'undefined') return false;
@@ -81,7 +95,14 @@ export async function tryShowNativeRewardedAd(
   const capAdMob = w.Capacitor?.Plugins?.AdMob;
   if (capAdMob?.prepareRewardVideoAd && capAdMob?.showRewardVideoAd) {
     try {
-      await capAdMob.prepareRewardVideoAd({ adId: adUnitId, isTesting: false });
+      if (!capacitorAdMobInitialized && capAdMob.initialize) {
+        await capAdMob.initialize({ initializeForTesting: ADMOB_CONFIG.isTesting });
+        capacitorAdMobInitialized = true;
+      }
+      await capAdMob.prepareRewardVideoAd({
+        adId: adUnitId,
+        isTesting: ADMOB_CONFIG.isTesting,
+      });
       const reward = await capAdMob.showRewardVideoAd();
       return reward ? 'rewarded' : 'dismissed';
     } catch (err) {

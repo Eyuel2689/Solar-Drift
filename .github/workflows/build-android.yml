@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build APK & AAB
+    name: Build Signed Test APK & Play Store AAB
     runs-on: ubuntu-latest
 
     steps:
@@ -37,15 +37,6 @@ jobs:
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Build web assets
-        env:
-          VITE_ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID || 'ca-app-pub-7953133690157762~2347543188' }}
-          VITE_ADMOB_REWARDED_UNIT_ID: ${{ secrets.VITE_ADMOB_REWARDED_UNIT_ID || 'ca-app-pub-7953133690157762/4143840585' }}
-        run: npm run build
-
-      - name: Sync Capacitor Android project
-        run: npx cap sync android
-
       - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
@@ -57,7 +48,7 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Decode upload keystore (if configured)
+      - name: Decode release upload keystore (if configured)
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -69,25 +60,28 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/release.keystore
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
-            echo "Upload keystore decoded — APK and Play Store AAB will be signed."
+            echo "Upload keystore decoded — building signed test APK (test ads) and signed Play Store AAB (real ads)."
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets not configured yet — building a signed test APK (debug key) + unsigned AAB."
+            echo "Signing secrets not configured — unsigned APK/AAB will NOT be uploaded."
           fi
 
       - name: Resolve version properties
         id: version
+        env:
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ github.event.inputs.version_code }}
         run: |
-          if [ -n "${{ github.event.inputs.version_name }}" ]; then
-            VNAME="${{ github.event.inputs.version_name }}"
+          if [ -n "$INPUT_VERSION_NAME" ]; then
+            VNAME="$INPUT_VERSION_NAME"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VNAME="${GITHUB_REF_NAME#v}"
           else
             VNAME="1.0.0"
           fi
 
-          if [ -n "${{ github.event.inputs.version_code }}" ]; then
-            VCODE="${{ github.event.inputs.version_code }}"
+          if [ -n "$INPUT_VERSION_CODE" ]; then
+            VCODE="$INPUT_VERSION_CODE"
           else
             VCODE="${{ github.run_number }}"
           fi
@@ -96,7 +90,20 @@ jobs:
           echo "code=$VCODE" >> "$GITHUB_OUTPUT"
           echo "Building Solar Drift v$VNAME (versionCode $VCODE)"
 
-      - name: Build single installable APK and Play Store AAB
+      # =========================================================================
+      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (ALWAYS SIGNED, NEVER UNSIGNED)
+      # =========================================================================
+      - name: Build web assets for Test APK (TEST ADS ONLY)
+        env:
+          VITE_ADMOB_TEST_MODE: 'true'
+          VITE_ADMOB_APP_ID: 'ca-app-pub-3940256099942544~3347511713'
+          VITE_ADMOB_REWARDED_UNIT_ID: 'ca-app-pub-3940256099942544/5224354917'
+        run: npm run build
+
+      - name: Sync Capacitor Android (Test APK)
+        run: npx cap sync android
+
+      - name: Build signed Test APK
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
@@ -106,37 +113,67 @@ jobs:
         run: |
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew assembleRelease bundleRelease \
+            ./gradlew assembleRelease \
+              -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
               -PversionCode="${{ steps.version.outputs.code }}"
           else
-            ./gradlew assembleDebug bundleRelease \
+            ./gradlew assembleDebug \
+              -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
               -PversionCode="${{ steps.version.outputs.code }}"
           fi
 
-      - name: Verify and package single APK + Play Store AAB
+      - name: Verify and stage signed Test APK
         run: |
           mkdir -p release-artifacts
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
 
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/solar-drift-test.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore.aab
-
-            echo "Verifying signed release APK..."
-            "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
-
-            echo "Verifying signed Play Store AAB..."
-            jarsigner -verify -strict release-artifacts/solar-drift-playstore.aab
           else
             cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/solar-drift-test.apk
-            cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore-UNSIGNED.aab
-
-            echo "Verifying signed test APK (debug key)..."
-            "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
           fi
 
+          # Strict check: fail build if APK is not validly signed
+          "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
+
+      # =========================================================================
+      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (ONLY WHEN RELEASE-SIGNED)
+      # =========================================================================
+      - name: Build web assets for Play Store AAB (REAL ADS)
+        if: steps.keystore.outputs.signed == 'true'
+        env:
+          VITE_ADMOB_TEST_MODE: 'false'
+          VITE_ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID || 'ca-app-pub-7953133690157762~2347543188' }}
+          VITE_ADMOB_REWARDED_UNIT_ID: ${{ secrets.VITE_ADMOB_REWARDED_UNIT_ID || 'ca-app-pub-7953133690157762/4143840585' }}
+        run: npm run build
+
+      - name: Sync Capacitor Android (Play Store AAB)
+        if: steps.keystore.outputs.signed == 'true'
+        run: npx cap sync android
+
+      - name: Build signed Play Store AAB
+        if: steps.keystore.outputs.signed == 'true'
+        working-directory: android
+        env:
+          ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID || 'ca-app-pub-7953133690157762~2347543188' }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew bundleRelease \
+            -PadmobTestMode=false \
+            -PversionName="${{ steps.version.outputs.name }}" \
+            -PversionCode="${{ steps.version.outputs.code }}"
+
+      - name: Verify and stage signed Play Store AAB
+        if: steps.keystore.outputs.signed == 'true'
+        run: |
+          cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore.aab
+          # Strict check: fail build if AAB is not validly signed
+          jarsigner -verify -strict release-artifacts/solar-drift-playstore.aab
           ls -lh release-artifacts/
 
       - name: Write build summary
@@ -144,43 +181,45 @@ jobs:
           echo "## Solar Drift Android Build v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            echo "- **Test APK:** \`solar-drift-test.apk\` (signed with your release upload key — unzip before installing on Android)" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Play Store AAB:** \`solar-drift-playstore.aab\` (signed & verified — ready to upload to Google Play Console)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Test APK:** \`solar-drift-test.apk\` — **Signed** (release upload key) · **Google Test Ads ONLY** (test App ID & rewarded unit ID)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Play Store AAB:** \`solar-drift-playstore.aab\` — **Signed & verified** (release upload key) · **Live Production AdMob Ads** (IDs kept private)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "- **Test APK:** \`solar-drift-test.apk\` (signed with Android debug key — unzip before installing on Android)" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Play Store AAB:** \`solar-drift-playstore-UNSIGNED.aab\` (**unsigned** — Google Play requires a signed AAB)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Test APK:** \`solar-drift-test.apk\` — **Signed** (Android debug key) · **Google Test Ads ONLY** (test App ID & rewarded unit ID)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Play Store AAB:** **Skipped** (unsigned AABs are never built or uploaded)." >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### How to sign for Google Play & future updates" >> "$GITHUB_STEP_SUMMARY"
-            echo "1. Go to **Actions → Generate Upload Keystore → Run workflow** once." >> "$GITHUB_STEP_SUMMARY"
-            echo "2. Download and back up the keystore bundle (keep it forever — you need the same key for all future Play Store updates)." >> "$GITHUB_STEP_SUMMARY"
-            echo "3. Add the 4 secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) under **Settings → Secrets and variables → Actions**." >> "$GITHUB_STEP_SUMMARY"
-            echo "4. Re-run **Build Android APK & AAB**." >> "$GITHUB_STEP_SUMMARY"
+            echo "### Enable Signed Play Store AAB" >> "$GITHUB_STEP_SUMMARY"
+            echo "1. Run **Actions → Generate Upload Keystore → Run workflow** once and back up the keystore forever." >> "$GITHUB_STEP_SUMMARY"
+            echo "2. Add the 4 secrets (\`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, \`ANDROID_KEY_PASSWORD\`) under **Settings → Secrets and variables → Actions**." >> "$GITHUB_STEP_SUMMARY"
+            echo "3. Re-run this workflow to produce the signed \`solar-drift-playstore.aab\`." >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "> Remember to **unzip** the GitHub Actions artifact before installing the \`.apk\` on your Android device." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Test APK (unzip before installing)
+      - name: Upload signed Test APK (test ads only)
         uses: actions/upload-artifact@v6
         with:
           name: solar-drift-test-apk
           path: release-artifacts/solar-drift-test.apk
           retention-days: 30
 
-      - name: Upload Play Store AAB
+      - name: Upload signed Play Store AAB (real ads)
+        if: steps.keystore.outputs.signed == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: solar-drift-playstore-aab
-          path: release-artifacts/solar-drift-playstore*.aab
+          path: release-artifacts/solar-drift-playstore.aab
           retention-days: 30
 
       - name: Clean up decoded keystore
         if: always()
         run: rm -f android/app/release.keystore
 
-      - name: Attach APK & AAB to GitHub Release (on v* tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach signed artifacts to GitHub Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
-            release-artifacts/*.apk \
-            release-artifacts/*.aab \
+            release-artifacts/solar-drift-test.apk \
+            release-artifacts/solar-drift-playstore.aab \
             --generate-notes

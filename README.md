@@ -48,12 +48,12 @@ The AdMob App ID is pre-configured in `android/app/src/main/AndroidManifest.xml`
 
 ## Building Android APK & AAB on GitHub
 
-Push this repository to GitHub and the **Build Android APK & AAB** workflow (`.github/workflows/build-android.yml`) will automatically build, signature-verify, and upload **two** artifacts in the **Actions** tab (unzip the GitHub `.zip` download before installing or uploading):
+Push this repository to GitHub and the **Build Android APK & AAB** workflow (`.github/workflows/build-android.yml`) will automatically build, strictly signature-verify, and upload **only signed artifacts** (unsigned APKs and unsigned AABs are never uploaded). Unzip the GitHub `.zip` download before installing:
 
-- `solar-drift-test-apk` → **`solar-drift-test.apk`** (one always-signed, installable APK for testing on Android phones)
-- `solar-drift-playstore-aab` → **`solar-drift-playstore.aab`** (Google Play App Bundle)
+- `solar-drift-test-apk` → **`solar-drift-test.apk`** — signed installable test APK configured with **Google Test Ads only** (`ca-app-pub-3940256099942544/5224354917`)
+- `solar-drift-playstore-aab` → **`solar-drift-playstore.aab`** — release-signed Google Play App Bundle configured with **real AdMob ads** (`ca-app-pub-7953133690157762/4143840585`). Built and uploaded only after the 4 signing secrets below are configured.
 
-Push a version tag (e.g. `v1.0.0`) to also attach both files directly to a GitHub Release.
+Push a version tag (e.g. `v1.0.0`) once signing secrets are configured to attach both signed files directly to a GitHub Release.
 
 ### Generate & Set Up Your Upload Key (Required for Google Play & Future Updates)
 

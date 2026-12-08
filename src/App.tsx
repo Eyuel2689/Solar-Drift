@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Camera,
   ChevronDown,
   ChevronUp,
   Clock,
   Coins,
-  Crown,
   Flame,
-  LogIn,
+  Lock,
   Music,
   Pause,
   Play,
   RotateCcw,
   Shield,
+  ShieldAlert,
   ShoppingBag,
   Sparkles,
   Target,
-  Trophy,
   Volume2,
   VolumeX,
   Wrench,
@@ -30,39 +30,47 @@ import {
   buildMissionsForDate,
   DAILY_STREAK_REWARDS,
   extractUpgrades,
+  getEffectiveRepairCosts,
+  getHullCondition,
+  getModeLockReason,
   getUtcDateKey,
   getYesterdayUtcKey,
-  LeaderboardEntry,
+  HULL_CRITICAL_THRESHOLD,
   loadLocalProfile,
   normalizeDailyCounters,
   PlayerProfile,
+  REPAIR_FULL_ADS,
+  REPAIR_PARTIAL_ADS,
+  REPAIR_PARTIAL_AMOUNT,
+  REVIVE_AD_COUNT,
   REVIVE_COST_CREDITS,
   RUN_AD_MULTIPLIER,
-  sanitizeCallsign,
   saveLocalProfile,
   SPONSOR_REWARD_CREDITS,
+  STORE_CATALOG,
   StoreProduct,
   UPGRADE_SPECS,
   UpgradeKey,
 } from './solar/economy';
 import { SolarDriftEngine } from './solar/engine';
 import {
-  fetchGlobalLeaderboard,
+  applyRestoredProductIds,
+  rememberEntitlementSku,
+  restoreGooglePlayPurchases,
+} from './solar/billing';
+import {
   loadOrCreateCloudProfile,
   recordCloudPurchase,
   saveCloudProfile,
-  signInWithGoogle,
-  signOutPlayer,
-  submitLeaderboardBest,
   subscribeAuth,
 } from './solar/firebase';
 import {
-  FONT_PACK_PRESETS,
-  FontPackId,
   HUD_THEME_PRESETS,
   HudThemeId,
   PLANE_PRESETS,
   PlaneId,
+  TOPOGRAPHY_PRESETS,
+  TopographyId,
   TRAIL_PRESETS,
   TrailId,
 } from './solar/premium';
@@ -100,6 +108,9 @@ const INITIAL_HUD: HudState = {
   shardsCollected: 0,
   creditsEarnedRun: 0,
   reviveUsedThisRun: false,
+  freeRevivesRemaining: 0,
+  powerRating: 100,
+  creditMult: 1,
   gameMode: 'ENDLESS',
   timeRemaining: 90,
   overdriveTimer: 0,
@@ -122,12 +133,6 @@ const TONE_CLASSES: Record<CalloutEvent['tone'], string> = {
 
 const REDEEMED_SESSIONS_KEY = 'solar_drift_redeemed_sessions_v1';
 const WHEEL_DATE_KEY = 'solar_drift_wheel_date_v1';
-
-const MODE_PAYOUT_MULT: Record<GameMode, number> = {
-  ENDLESS: 1,
-  SOLAR_RUSH: 1.25,
-  HYPER_MACH: 1.5,
-};
 
 function formatCountdown(seconds: number): string {
   const clamped = Math.max(0, Math.ceil(seconds));
@@ -184,18 +189,18 @@ export default function App() {
   const [sfxMuted, setSfxMuted] = useState<boolean>(false);
   const [musicMuted, setMusicMuted] = useState<boolean>(false);
 
-  // Pilot progression, auth & cloud state
+  // Pilot progression, cloud sync & restore state
   const [user, setUser] = useState<User | null>(null);
-  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [restoreBusy, setRestoreBusy] = useState<boolean>(false);
   const [profile, setProfile] = useState<PlayerProfile>(() => loadLocalProfile());
   const profileRef = useRef<PlayerProfile>(profile);
   const userRef = useRef<User | null>(null);
 
-  // Pilot Hub modal & leaderboard
+  // Pilot Hub modal & repair/revive state
   const [hubTab, setHubTab] = useState<HubTab | null>(null);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [leaderboardLoading, setLeaderboardLoading] = useState<boolean>(false);
-  const [stripeConfigured, setStripeConfigured] = useState<boolean>(false);
+  const [groundedPromptOpen, setGroundedPromptOpen] = useState<boolean>(false);
+  const [reviveAdsWatched, setReviveAdsWatched] = useState<number>(0);
+  const [lastHullDamage, setLastHullDamage] = useState<number | null>(null);
   const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
   const [hubNotice, setHubNotice] = useState<string | null>(null);
   const [lastSettledCredits, setLastSettledCredits] = useState<number | null>(null);
@@ -213,15 +218,6 @@ export default function App() {
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
-
-  // Apply equipped premium typography pack live via CSS custom properties
-  useEffect(() => {
-    const fontPack = FONT_PACK_PRESETS[profile.selectedFont] || FONT_PACK_PRESETS.OXANIUM_STD;
-    const rootStyle = document.documentElement.style;
-    rootStyle.setProperty('--active-font-display', fontPack.displayStack);
-    rootStyle.setProperty('--active-font-mono', fontPack.monoStack);
-    rootStyle.setProperty('--active-display-tracking', fontPack.letterSpacing);
-  }, [profile.selectedFont]);
 
   useEffect(() => {
     userRef.current = user;
@@ -243,7 +239,8 @@ export default function App() {
     engineRef.current?.setPlayerLoadout(
       extractUpgrades(normalized),
       normalized.hasSolarPass,
-      normalized.bestScore
+      normalized.bestScore,
+      normalized.hullIntegrity
     );
     if (userRef.current) {
       void saveCloudProfile(normalized).catch((err) => {
@@ -252,22 +249,11 @@ export default function App() {
     }
   }, []);
 
-  const refreshLeaderboard = useCallback(async () => {
-    setLeaderboardLoading(true);
-    try {
-      const rows = await fetchGlobalLeaderboard(25);
-      setLeaderboard(rows);
-    } catch (err) {
-      console.error('Leaderboard fetch error:', err);
-    } finally {
-      setLeaderboardLoading(false);
-    }
-  }, []);
-
-  // Apply completed run report to profile, missions, wallet, and cloud leaderboard
+  // Apply completed run report to profile, missions, wallet, and hull wear
   const handleRunComplete = useCallback(
     (report: RunReport) => {
       const base = normalizeDailyCounters(profileRef.current);
+      const nextHull = Math.max(0, Math.min(100, base.hullIntegrity - report.hullDamage));
       const next: PlayerProfile = {
         ...base,
         credits: base.credits + report.creditsEarned,
@@ -278,30 +264,17 @@ export default function App() {
         totalRuns: base.totalRuns + 1,
         totalRings: base.totalRings + report.ringsPassed,
         totalNearMisses: base.totalNearMisses + report.nearMisses,
+        hullIntegrity: nextHull,
         dailyRings: base.dailyRings + report.ringsPassed,
         dailyNearMisses: base.dailyNearMisses + report.nearMisses,
         dailyDistance: base.dailyDistance + report.distance,
         updatedAt: Date.now(),
       };
       setLastSettledCredits(report.creditsEarned);
+      setLastHullDamage(report.hullDamage);
       persistProfile(next);
-
-      if (userRef.current && report.score >= base.bestScore) {
-        void submitLeaderboardBest({
-          pilotName: next.displayName,
-          score: report.score,
-          distance: report.distance,
-          peakSpeedKmh: report.peakSpeedKmh,
-          ringsPassed: report.ringsPassed,
-          nearMisses: report.nearMisses,
-          livery: report.livery,
-          hasSolarPass: next.hasSolarPass,
-        })
-          .then(() => refreshLeaderboard())
-          .catch((err) => console.error('Leaderboard submit failed:', err));
-      }
     },
-    [persistProfile, refreshLeaderboard]
+    [persistProfile]
   );
 
   // Initialize Three.js game engine once
@@ -329,12 +302,19 @@ export default function App() {
     );
     engineRef.current = engine;
 
-    // Apply initial saved craft finish, 3D plane chassis, plasma trail & upgrades
+    // Apply initial saved craft finish, 3D plane chassis, plasma trail, topography & upgrades
     const initial = profileRef.current;
     engine.setPlane(initial.selectedPlane);
     engine.setLivery(initial.selectedLivery);
     engine.setTrail(initial.selectedTrail);
-    engine.setPlayerLoadout(extractUpgrades(initial), initial.hasSolarPass, initial.bestScore);
+    engine.setTopography(initial.selectedTopography);
+    engine.setHudTheme(initial.selectedHudTheme);
+    engine.setPlayerLoadout(
+      extractUpgrades(initial),
+      initial.hasSolarPass,
+      initial.bestScore,
+      initial.hullIntegrity
+    );
 
     const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
@@ -354,10 +334,12 @@ export default function App() {
     };
   }, [handleRunComplete]);
 
-  // Block game keyboard shortcuts whenever Pilot Hub or Rewarded Ad modal is open
+  // Block game keyboard shortcuts whenever Pilot Hub, Grounded prompt, or Rewarded Ad modal is open
   useEffect(() => {
-    engineRef.current?.setKeyboardBlocked(hubTab !== null || activeAd !== null);
-  }, [hubTab, activeAd]);
+    engineRef.current?.setKeyboardBlocked(
+      hubTab !== null || activeAd !== null || groundedPromptOpen
+    );
+  }, [hubTab, activeAd, groundedPromptOpen]);
 
   // Subscribe to Firebase Google Auth state
   useEffect(() => {
@@ -373,10 +355,13 @@ export default function App() {
             engineRef.current?.setPlane(cloudProfile.selectedPlane);
             engineRef.current?.setLivery(cloudProfile.selectedLivery);
             engineRef.current?.setTrail(cloudProfile.selectedTrail);
+            engineRef.current?.setTopography(cloudProfile.selectedTopography);
+            engineRef.current?.setHudTheme(cloudProfile.selectedHudTheme);
             engineRef.current?.setPlayerLoadout(
               extractUpgrades(cloudProfile),
               cloudProfile.hasSolarPass,
-              cloudProfile.bestScore
+              cloudProfile.bestScore,
+              cloudProfile.hullIntegrity
             );
           })
           .catch((err) => {
@@ -387,17 +372,8 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Fetch server-side store config & handle Stripe redirect verification
+  // Handle Stripe redirect verification on return
   useEffect(() => {
-    void fetch('/api/store/catalog')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { stripeConfigured?: boolean } | null) => {
-        if (data && typeof data.stripeConfigured === 'boolean') {
-          setStripeConfigured(data.stripeConfigured);
-        }
-      })
-      .catch(() => {});
-
     const params = new URLSearchParams(window.location.search);
     const sessionId = params.get('checkout_session_id');
     const canceled = params.get('checkout_canceled');
@@ -427,8 +403,9 @@ export default function App() {
               credits: number;
               amountCents: number;
               grantsSolarPass: boolean;
+              restoresHull?: boolean;
               planes?: PlaneId[];
-              fonts?: FontPackId[];
+              topographies?: TopographyId[];
               trails?: TrailId[];
               hudThemes?: HudThemeId[];
             };
@@ -443,9 +420,9 @@ export default function App() {
             const nextOwnedPlanes = p.planes?.length
               ? (Array.from(new Set([...cur.ownedPlanes, ...p.planes])) as PlaneId[])
               : cur.ownedPlanes;
-            const nextOwnedFonts = p.fonts?.length
-              ? (Array.from(new Set([...cur.ownedFonts, ...p.fonts])) as FontPackId[])
-              : cur.ownedFonts;
+            const nextOwnedTopos = p.topographies?.length
+              ? (Array.from(new Set([...cur.ownedTopographies, ...p.topographies])) as TopographyId[])
+              : cur.ownedTopographies;
             const nextOwnedTrails = p.trails?.length
               ? (Array.from(new Set([...cur.ownedTrails, ...p.trails])) as TrailId[])
               : cur.ownedTrails;
@@ -455,8 +432,10 @@ export default function App() {
 
             const nextSelectedPlane =
               p.planes && p.planes.length === 1 ? p.planes[0] : cur.selectedPlane;
-            const nextSelectedFont =
-              p.fonts && p.fonts.length === 1 ? p.fonts[0] : cur.selectedFont;
+            const nextSelectedTopo =
+              p.topographies && p.topographies.length === 1
+                ? p.topographies[0]
+                : cur.selectedTopography;
             const nextSelectedTrail =
               p.trails && p.trails.length === 1 ? p.trails[0] : cur.selectedTrail;
             const nextSelectedHud =
@@ -467,24 +446,45 @@ export default function App() {
               credits: cur.credits + p.credits,
               totalCreditsEarned: cur.totalCreditsEarned + p.credits,
               hasSolarPass: cur.hasSolarPass || p.grantsSolarPass,
+              hullIntegrity: p.restoresHull ? 100 : cur.hullIntegrity,
+              repairAdsProgress: p.restoresHull ? 0 : cur.repairAdsProgress,
               ownedLiveries: nextOwnedLiveries,
               selectedLivery: p.grantsSolarPass ? 'PHANTOM_GOLD' : cur.selectedLivery,
               ownedPlanes: nextOwnedPlanes,
               selectedPlane: nextSelectedPlane,
-              ownedFonts: nextOwnedFonts,
-              selectedFont: nextSelectedFont,
+              ownedTopographies: nextOwnedTopos,
+              selectedTopography: nextSelectedTopo,
               ownedTrails: nextOwnedTrails,
               selectedTrail: nextSelectedTrail,
               ownedHudThemes: nextOwnedHud,
               selectedHudTheme: nextSelectedHud,
             };
             persistProfile(updated);
+            if (p.restoresHull) setGroundedPromptOpen(false);
+            if (
+              !p.restoresHull &&
+              (p.grantsSolarPass ||
+                p.planes?.length ||
+                p.topographies?.length ||
+                p.trails?.length ||
+                p.hudThemes?.length)
+            ) {
+              rememberEntitlementSku(p.id);
+            } else if (p.grantsSolarPass) {
+              rememberEntitlementSku(p.id);
+            }
             if (p.grantsSolarPass) engineRef.current?.setLivery('PHANTOM_GOLD');
             if (nextSelectedPlane !== cur.selectedPlane) {
               engineRef.current?.setPlane(nextSelectedPlane);
             }
+            if (nextSelectedTopo !== cur.selectedTopography) {
+              engineRef.current?.setTopography(nextSelectedTopo);
+            }
             if (nextSelectedTrail !== cur.selectedTrail) {
               engineRef.current?.setTrail(nextSelectedTrail);
+            }
+            if (nextSelectedHud !== cur.selectedHudTheme) {
+              engineRef.current?.setHudTheme(nextSelectedHud);
             }
             if (userRef.current) {
               void recordCloudPurchase({
@@ -502,13 +502,6 @@ export default function App() {
         .catch(() => {});
     }
   }, [persistProfile, showNotice]);
-
-  // Load leaderboard whenever player opens that tab
-  useEffect(() => {
-    if (hubTab === 'LEADERBOARD') {
-      void refreshLeaderboard();
-    }
-  }, [hubTab, refreshLeaderboard]);
 
   // Unified Google AdMob rewarded ad trigger (uses native SDK when wrapped, web fallback in browser)
   const triggerRewardedAd = useCallback(
@@ -528,35 +521,33 @@ export default function App() {
   );
 
   // Handlers
-  const handleSignIn = async () => {
-    setAuthBusy(true);
+  const handleRestorePurchases = async () => {
+    if (restoreBusy) return;
+    setRestoreBusy(true);
     try {
-      await signInWithGoogle();
-      showNotice('Signed in with Google. Progress & leaderboard synced to cloud.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in canceled';
-      showNotice(msg.includes('popup-closed') ? 'Sign-in popup closed.' : 'Unable to sign in right now.');
+      const result = await restoreGooglePlayPurchases();
+      if (result.status === 'restored' && result.productIds.length > 0) {
+        const { profile: restoredProfile, newlyUnlockedCount } = applyRestoredProductIds(
+          profileRef.current,
+          result.productIds
+        );
+        persistProfile(restoredProfile);
+        if (newlyUnlockedCount > 0) {
+          engineRef.current?.audio.playShieldRepair();
+          showNotice(
+            `Restored ${newlyUnlockedCount} Google Play purchase${newlyUnlockedCount === 1 ? '' : 's'}!`
+          );
+        } else {
+          showNotice('All Google Play purchases are already unlocked on this device.');
+        }
+      } else {
+        showNotice(result.message);
+      }
     } finally {
-      setAuthBusy(false);
+      setRestoreBusy(false);
     }
   };
 
-  const handleSignOut = async () => {
-    setAuthBusy(true);
-    try {
-      await signOutPlayer();
-      showNotice('Signed out. Local guest progress remains saved on this device.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleUpdateCallsign = (raw: string) => {
-    const clean = sanitizeCallsign(raw);
-    const updated = { ...profileRef.current, displayName: clean };
-    persistProfile(updated);
-    showNotice(`Callsign updated to ${clean}.`);
-  };
 
   const handleBuyUpgrade = (key: UpgradeKey) => {
     const spec = UPGRADE_SPECS.find((s) => s.key === key);
@@ -678,31 +669,119 @@ export default function App() {
     showNotice(`Unlocked & equipped ${spec.label}!`);
   };
 
-  const handleEquipOrBuyFont = (id: FontPackId) => {
-    const spec = FONT_PACK_PRESETS[id];
+  const handleEquipOrBuyTopography = (id: TopographyId) => {
+    const spec = TOPOGRAPHY_PRESETS[id];
     const cur = profileRef.current;
-    if (cur.ownedFonts.includes(id)) {
-      persistProfile({ ...cur, selectedFont: id });
-      showNotice(`Applied ${spec.label} typography.`);
+    if (cur.ownedTopographies.includes(id)) {
+      persistProfile({ ...cur, selectedTopography: id });
+      engineRef.current?.setTopography(id);
+      showNotice(`Deployed ${spec.label} 3D landscape.`);
       return;
     }
     if (spec.purchaseType === 'IAP') {
       setHubTab('STORE');
-      showNotice(`${spec.label} is a Premium IAP font pack available in Store & Pass.`);
+      showNotice(`${spec.label} is a Premium IAP landscape available in Store & Pass.`);
       return;
     }
     if (cur.credits < spec.priceCredits) {
-      showNotice(`Need ${(spec.priceCredits - cur.credits).toLocaleString()} more SC for ${spec.label}.`);
+      showNotice(
+        `Need ${(spec.priceCredits - cur.credits).toLocaleString()} more SC for ${spec.label}.`
+      );
       return;
     }
     persistProfile({
       ...cur,
       credits: cur.credits - spec.priceCredits,
-      ownedFonts: Array.from(new Set([...cur.ownedFonts, id])) as FontPackId[],
-      selectedFont: id,
+      ownedTopographies: Array.from(new Set([...cur.ownedTopographies, id])) as TopographyId[],
+      selectedTopography: id,
     });
+    engineRef.current?.setTopography(id);
     engineRef.current?.audio.playShieldRepair();
-    showNotice(`Unlocked & applied ${spec.label} typography!`);
+    showNotice(`Unlocked & deployed ${spec.label} landscape!`);
+  };
+
+  const handleRepairWithCredits = (tier: 'PARTIAL' | 'FULL') => {
+    const cur = profileRef.current;
+    if (cur.hullIntegrity >= 100) return;
+    const { partialCostSc, fullCostSc } = getEffectiveRepairCosts(cur);
+    const cost = tier === 'FULL' ? fullCostSc : partialCostSc;
+    if (cur.credits < cost) {
+      showNotice(`Need ${(cost - cur.credits).toLocaleString()} more SC, or watch rewarded ads to repair.`);
+      return;
+    }
+    const nextHull =
+      tier === 'FULL' ? 100 : Math.min(100, cur.hullIntegrity + REPAIR_PARTIAL_AMOUNT);
+    persistProfile({
+      ...cur,
+      credits: cur.credits - cost,
+      hullIntegrity: nextHull,
+      repairAdsProgress: 0,
+    });
+    if (nextHull > HULL_CRITICAL_THRESHOLD) {
+      setGroundedPromptOpen(false);
+    }
+    engineRef.current?.audio.playShieldRepair();
+    showNotice(
+      tier === 'FULL'
+        ? `Full overhaul complete! Hull restored to 100% (-${cost.toLocaleString()} SC).`
+        : `Field patch applied! Hull restored to ${nextHull}% (-${cost.toLocaleString()} SC).`
+    );
+  };
+
+  const handleWatchRepairAd = (targetTier: 'PARTIAL' | 'FULL') => {
+    const cur = profileRef.current;
+    const requiredAds = targetTier === 'FULL' ? REPAIR_FULL_ADS : REPAIR_PARTIAL_ADS;
+    const nextStep = Math.min(requiredAds, cur.repairAdsProgress + 1);
+    void triggerRewardedAd(
+      {
+        placement: 'HULL_REPAIR',
+        title:
+          targetTier === 'FULL'
+            ? `Full Hull Overhaul (${nextStep}/${requiredAds})`
+            : `Field Patch Repair (${nextStep}/${requiredAds})`,
+        rewardSummary:
+          nextStep >= requiredAds
+            ? targetTier === 'FULL'
+              ? 'Completes 100% Hull Overhaul!'
+              : `Completes +${REPAIR_PARTIAL_AMOUNT}% Hull Patch!`
+            : `Ad ${nextStep} of ${requiredAds} toward aircraft repair`,
+        durationSec: 5,
+      },
+      () => {
+        const latest = profileRef.current;
+        const watched = latest.repairAdsProgress + 1;
+        if (watched >= requiredAds) {
+          const nextHull =
+            targetTier === 'FULL'
+              ? 100
+              : Math.min(100, latest.hullIntegrity + REPAIR_PARTIAL_AMOUNT);
+          persistProfile({
+            ...latest,
+            hullIntegrity: nextHull,
+            repairAdsProgress: 0,
+          });
+          if (nextHull > HULL_CRITICAL_THRESHOLD) {
+            setGroundedPromptOpen(false);
+          }
+          engineRef.current?.audio.playShieldRepair();
+          showNotice(
+            targetTier === 'FULL'
+              ? 'Full 3-Ad Overhaul complete! Hull restored to 100%.'
+              : `2-Ad Field Patch complete! Hull restored to ${nextHull}%.`
+          );
+        } else {
+          persistProfile({
+            ...latest,
+            repairAdsProgress: Math.min(3, watched),
+          });
+          engineRef.current?.audio.playRing(3);
+          const remaining = requiredAds - watched;
+          showNotice(
+            `Repair progress: ${watched}/${requiredAds} ads watched. Watch ${remaining} more ad${remaining === 1 ? '' : 's'} to finish repair.`
+          );
+        }
+      }
+    );
   };
 
   const handleEquipOrBuyTrail = (id: TrailId) => {
@@ -739,7 +818,8 @@ export default function App() {
     const cur = profileRef.current;
     if (cur.ownedHudThemes.includes(id)) {
       persistProfile({ ...cur, selectedHudTheme: id });
-      showNotice(`Applied ${spec.label} HUD theme.`);
+      engineRef.current?.setHudTheme(id);
+      showNotice(`Applied ${spec.label} HUD avionics (${spec.perkLabel}).`);
       return;
     }
     if (spec.purchaseType === 'IAP') {
@@ -757,90 +837,12 @@ export default function App() {
       ownedHudThemes: Array.from(new Set([...cur.ownedHudThemes, id])) as HudThemeId[],
       selectedHudTheme: id,
     });
+    engineRef.current?.setHudTheme(id);
     engineRef.current?.audio.playShieldRepair();
     showNotice(`Unlocked & applied ${spec.label} HUD theme!`);
   };
 
-  const fulfillSandboxProduct = (product: StoreProduct) => {
-    const cur = profileRef.current;
-    const nextOwnedLiveries = product.grantsSolarPass
-      ? (Array.from(new Set([...cur.ownedLiveries, 'PHANTOM_GOLD'])) as LiveryId[])
-      : cur.ownedLiveries;
-    const nextOwnedPlanes = product.planes?.length
-      ? (Array.from(new Set([...cur.ownedPlanes, ...product.planes])) as PlaneId[])
-      : cur.ownedPlanes;
-    const nextOwnedFonts = product.fonts?.length
-      ? (Array.from(new Set([...cur.ownedFonts, ...product.fonts])) as FontPackId[])
-      : cur.ownedFonts;
-    const nextOwnedTrails = product.trails?.length
-      ? (Array.from(new Set([...cur.ownedTrails, ...product.trails])) as TrailId[])
-      : cur.ownedTrails;
-    const nextOwnedHud = product.hudThemes?.length
-      ? (Array.from(new Set([...cur.ownedHudThemes, ...product.hudThemes])) as HudThemeId[])
-      : cur.ownedHudThemes;
-
-    const nextSelectedPlane =
-      product.planes && product.planes.length === 1 ? product.planes[0] : cur.selectedPlane;
-    const nextSelectedFont =
-      product.fonts && product.fonts.length === 1 ? product.fonts[0] : cur.selectedFont;
-    const nextSelectedTrail =
-      product.trails && product.trails.length === 1 ? product.trails[0] : cur.selectedTrail;
-    const nextSelectedHud =
-      product.hudThemes && product.hudThemes.length === 1
-        ? product.hudThemes[0]
-        : cur.selectedHudTheme;
-
-    const updated: PlayerProfile = {
-      ...cur,
-      credits: cur.credits + product.credits,
-      totalCreditsEarned: cur.totalCreditsEarned + product.credits,
-      hasSolarPass: cur.hasSolarPass || Boolean(product.grantsSolarPass),
-      ownedLiveries: nextOwnedLiveries,
-      selectedLivery: product.grantsSolarPass ? 'PHANTOM_GOLD' : cur.selectedLivery,
-      ownedPlanes: nextOwnedPlanes,
-      selectedPlane: nextSelectedPlane,
-      ownedFonts: nextOwnedFonts,
-      selectedFont: nextSelectedFont,
-      ownedTrails: nextOwnedTrails,
-      selectedTrail: nextSelectedTrail,
-      ownedHudThemes: nextOwnedHud,
-      selectedHudTheme: nextSelectedHud,
-    };
-    persistProfile(updated);
-    if (product.grantsSolarPass) engineRef.current?.setLivery('PHANTOM_GOLD');
-    if (nextSelectedPlane !== cur.selectedPlane) {
-      engineRef.current?.setPlane(nextSelectedPlane);
-    }
-    if (nextSelectedTrail !== cur.selectedTrail) {
-      engineRef.current?.setTrail(nextSelectedTrail);
-    }
-    engineRef.current?.audio.playShieldRepair();
-
-    if (userRef.current) {
-      void recordCloudPurchase({
-        productId: product.id,
-        mode: 'sandbox',
-        creditsGranted: product.credits,
-        amountCents: 0,
-        sessionId: `sandbox_${Date.now()}`,
-      }).catch(() => {});
-    }
-
-    showNotice(
-      product.grantsSolarPass
-        ? `Test unlock applied: Solar Pass VIP + Phantom Gold + ${product.credits} SC!`
-        : product.planes?.length || product.fonts?.length || product.trails?.length || product.hudThemes?.length
-          ? `Test unlock applied: ${product.name}${product.credits > 0 ? ` + ${product.credits.toLocaleString()} SC` : ''}!`
-          : `Test grant applied: +${product.credits.toLocaleString()} SC!`
-    );
-  };
-
-  const handlePurchaseProduct = async (product: StoreProduct, forceSandbox = false) => {
-    if (forceSandbox) {
-      fulfillSandboxProduct(product);
-      return;
-    }
-
+  const handlePurchaseProduct = async (product: StoreProduct) => {
     setCheckoutBusyId(product.id);
     try {
       const resp = await fetch('/api/checkout/create-session', {
@@ -864,12 +866,12 @@ export default function App() {
       }
 
       showNotice(
-        data.message ||
-          data.error ||
-          'Add STRIPE_SECRET_KEY in AI Studio Secrets for live billing, or click Test Unlock.'
+        data.error ||
+          data.message ||
+          'Live payment checkout is temporarily unavailable. Please try again shortly.'
       );
     } catch {
-      showNotice('Could not reach checkout endpoint. Use Test Unlock to try the item locally.');
+      showNotice('Could not reach the payment checkout service. Please check your connection.');
     } finally {
       setCheckoutBusyId(null);
     }
@@ -954,33 +956,75 @@ export default function App() {
     );
   }, [triggerRewardedAd]);
 
+  const attemptLaunchRun = (overdrive = false) => {
+    const cur = profileRef.current;
+    const lockReason = getModeLockReason(hud.gameMode, cur);
+    if (lockReason) {
+      showNotice(lockReason);
+      setHubTab('HANGAR');
+      return;
+    }
+    if (cur.hullIntegrity <= HULL_CRITICAL_THRESHOLD) {
+      setGroundedPromptOpen(true);
+      showNotice('Aircraft grounded! Repair your hull before launching.');
+      return;
+    }
+    if (overdrive) {
+      void triggerRewardedAd(
+        {
+          placement: 'OVERDRIVE_HEADSTART',
+          title: 'Overdrive Headstart',
+          rewardSummary: '9s Full Nitro & Invulnerability',
+          durationSec: 5,
+        },
+        () => {
+          setLastSettledCredits(null);
+          setLastHullDamage(null);
+          setRunDoubled(false);
+          setReviveAdsWatched(0);
+          engineRef.current?.startRun({ mode: hud.gameMode, overdrive: true });
+        }
+      );
+      return;
+    }
+    setLastSettledCredits(null);
+    setLastHullDamage(null);
+    setRunDoubled(false);
+    setReviveAdsWatched(0);
+    engineRef.current?.startRun({ mode: hud.gameMode });
+  };
+
   const handleStartOverdrive = () => {
-    void triggerRewardedAd(
-      {
-        placement: 'OVERDRIVE_HEADSTART',
-        title: 'Overdrive Headstart',
-        rewardSummary: '9s Full Nitro & Invulnerability',
-        durationSec: 5,
-      },
-      () => {
-        setLastSettledCredits(null);
-        setRunDoubled(false);
-        engineRef.current?.startRun({ mode: hud.gameMode, overdrive: true });
-      }
-    );
+    attemptLaunchRun(true);
   };
 
   const handleReviveWithAd = () => {
     const isTimeOut = hud.endReason === 'TIME';
+    const nextStep = reviveAdsWatched + 1;
     void triggerRewardedAd(
       {
         placement: 'REVIVE_SHIELD',
-        title: isTimeOut ? 'Time Extension Reboot' : 'Emergency Shield Reboot',
-        rewardSummary: isTimeOut ? '+25s Clock & Hazard Clear' : '+2 Shields & Hazard Clear',
+        title: isTimeOut
+          ? `Time Extension Reboot (${nextStep}/${REVIVE_AD_COUNT})`
+          : `Emergency Shield Reboot (${nextStep}/${REVIVE_AD_COUNT})`,
+        rewardSummary:
+          nextStep >= REVIVE_AD_COUNT
+            ? isTimeOut
+              ? '+25s Clock & Hazard Clear'
+              : '+2 Shields & Hazard Clear'
+            : `Watch ${REVIVE_AD_COUNT - nextStep} more ad to complete reboot`,
         durationSec: 5,
       },
       () => {
-        engineRef.current?.reviveRun();
+        if (nextStep >= REVIVE_AD_COUNT) {
+          setReviveAdsWatched(0);
+          engineRef.current?.reviveRun();
+        } else {
+          setReviveAdsWatched(nextStep);
+          showNotice(
+            `Reboot charge ${nextStep}/${REVIVE_AD_COUNT}. Watch 1 more ad to relaunch!`
+          );
+        }
       }
     );
   };
@@ -988,7 +1032,7 @@ export default function App() {
   const handleDoubleRunCredits = () => {
     if (runDoubled || lastSettledCredits !== null) return;
     const baseProjected = Math.round(
-      (hud.creditsEarnedRun + projectedDistBonus) * MODE_PAYOUT_MULT[hud.gameMode]
+      (hud.creditsEarnedRun + projectedDistBonus) * GAME_MODE_SPECS[hud.gameMode].creditMultiplier
     );
     const boostedTotal = baseProjected * RUN_AD_MULTIPLIER;
     void triggerRewardedAd(
@@ -1008,8 +1052,9 @@ export default function App() {
   };
 
   const handleReviveWithPassOrCredits = () => {
-    if (profile.hasSolarPass) {
-      engineRef.current?.reviveRun();
+    if (hud.freeRevivesRemaining > 0) {
+      setReviveAdsWatched(0);
+      engineRef.current?.reviveRun(true);
       return;
     }
     if (profile.credits < REVIVE_COST_CREDITS) return;
@@ -1017,20 +1062,32 @@ export default function App() {
       ...profileRef.current,
       credits: profileRef.current.credits - REVIVE_COST_CREDITS,
     });
-    engineRef.current?.reviveRun();
+    setReviveAdsWatched(0);
+    engineRef.current?.reviveRun(false);
   };
 
   const handleFinishAndRestart = () => {
     engineRef.current?.flushRunReport();
     setLastSettledCredits(null);
     setRunDoubled(false);
+    setReviveAdsWatched(0);
+    // Check freshly settled hull integrity before relaunching
+    if (profileRef.current.hullIntegrity <= HULL_CRITICAL_THRESHOLD) {
+      engineRef.current?.returnToTitle();
+      setGroundedPromptOpen(true);
+      showNotice('Aircraft hull reached critical! Repair before launching again.');
+      return;
+    }
+    setLastHullDamage(null);
     engineRef.current?.startRun({ mode: hud.gameMode });
   };
 
   const handleFinishToMenu = (openTab?: HubTab) => {
     engineRef.current?.flushRunReport();
     setLastSettledCredits(null);
+    setLastHullDamage(null);
     setRunDoubled(false);
+    setReviveAdsWatched(0);
     engineRef.current?.returnToTitle();
     if (openTab) setHubTab(openTab);
   };
@@ -1068,17 +1125,22 @@ export default function App() {
       (m) => !profile.claimedMissions.includes(m.id) && m.getProgress(profile) >= m.target
     ).length + (profile.lastDailyClaimDate !== todayKey ? 1 : 0);
 
-  const projectedDistBonus =
-    Math.floor(hud.distance / 150) * (profile.hasSolarPass ? 2 : 1);
-  const modePayoutMult = MODE_PAYOUT_MULT[hud.gameMode];
+  const projectedDistBonus = Math.floor(hud.distance / 150) * hud.creditMult;
+  const modeSpec = GAME_MODE_SPECS[hud.gameMode];
+  const modePayoutMult = modeSpec.creditMultiplier;
   const projectedRunCredits = Math.round(
     (hud.creditsEarnedRun + projectedDistBonus) * modePayoutMult
   );
   const displayedRunCredits =
     lastSettledCredits !== null ? lastSettledCredits : projectedRunCredits;
-  const modeSpec = GAME_MODE_SPECS[hud.gameMode];
   const hudTheme = HUD_THEME_PRESETS[profile.selectedHudTheme] || HUD_THEME_PRESETS.HUD_AMBER;
-  const fontPack = FONT_PACK_PRESETS[profile.selectedFont] || FONT_PACK_PRESETS.OXANIUM_STD;
+  const activeTopo =
+    TOPOGRAPHY_PRESETS[profile.selectedTopography] || TOPOGRAPHY_PRESETS.RED_MESA;
+  const hullCond = getHullCondition(profile.hullIntegrity);
+  const repairCosts = getEffectiveRepairCosts(profile);
+  const isGrounded = profile.hullIntegrity <= HULL_CRITICAL_THRESHOLD;
+  const activeModeLock = getModeLockReason(hud.gameMode, profile);
+  const instantRepairPack = STORE_CATALOG.find((p) => p.id === 'repair_kit_instant');
 
   return (
     <div
@@ -1157,43 +1219,48 @@ export default function App() {
                 <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-amber-200/90">
                   <span>Canyon Hover Racer</span>
                   <span aria-hidden="true">·</span>
-                  <span>{biomePreset.label}</span>
+                  <span>
+                    {profile.selectedTopography !== 'RED_MESA'
+                      ? activeTopo.label
+                      : biomePreset.label}
+                  </span>
                 </div>
-                <h1
-                  className={`mt-1 font-display font-bold drop-shadow-[0_3px_16px_rgba(0,0,0,0.65)] text-balance ${
-                    profile.selectedFont === 'PRESS_START_RETRO'
-                      ? 'text-2xl leading-tight sm:text-4xl'
-                      : 'text-4xl sm:text-6xl'
-                  } ${fontPack.gradientTitle ? 'title-royal-gold' : 'text-white'}`}
-                >
+                <h1 className="mt-1 font-display text-4xl font-bold text-white drop-shadow-[0_3px_16px_rgba(0,0,0,0.65)] text-balance sm:text-6xl">
                   SOLAR DRIFT
                 </h1>
                 <p className="mt-2 text-sm leading-relaxed text-slate-100/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]">
-                  Carve through sandstone monoliths, vault energy barriers, earn Solar Credits, upgrade your hovercraft, and climb the global leaderboard.
+                  Carve through sandstone monoliths, explore exotic 3D topographies, maintain your airframe, and upgrade your hovercraft fleet.
                 </p>
 
-                {/* Compact Game Mode Segmented Selector */}
-                <div className="mt-4 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-[#12151f]/88 p-1 shadow-lg">
+                {/* Compact Game Mode Segmented Selector w/ Tiered Access Gates */}
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/15 bg-[#12151f]/88 p-1 shadow-lg">
                   {GAME_MODE_ORDER.map((modeId) => {
                     const spec = GAME_MODE_SPECS[modeId];
                     const active = hud.gameMode === modeId;
+                    const locked = Boolean(getModeLockReason(modeId, profile));
                     return (
                       <button
                         key={modeId}
                         type="button"
                         onClick={() => engineRef.current?.setGameMode(modeId)}
-                        title={spec.description}
+                        title={locked ? spec.requirementLabel : spec.description}
                         className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           active
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                            ? locked
+                              ? 'bg-slate-700 text-amber-200'
+                              : 'bg-amber-400 text-slate-950'
+                            : locked
+                              ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                              : 'text-slate-200 hover:bg-white/10 hover:text-white'
                         }`}
                       >
+                        {locked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
                         <span>{spec.shortLabel}</span>
                         {modeId !== 'ENDLESS' && (
                           <span
                             className={`font-mono text-[10px] ${
-                              active ? 'text-slate-900' : 'text-amber-300'
+                              active && !locked ? 'text-slate-900' : 'text-amber-300'
                             }`}
                           >
                             {spec.payoutLabel.replace(' SC', '')}
@@ -1202,31 +1269,59 @@ export default function App() {
                       </button>
                     );
                   })}
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-amber-300/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] whitespace-nowrap">
+                    PWR {hud.powerRating} · {hud.creditMult}× SC
+                  </span>
                 </div>
+
+                {activeModeLock && (
+                  <p className="mt-2 max-w-md text-xs font-medium text-amber-200 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                    {activeModeLock}
+                  </p>
+                )}
 
                 <div className="mt-3 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      setLastSettledCredits(null);
-                      setRunDoubled(false);
-                      engineRef.current?.startRun({ mode: hud.gameMode });
-                    }}
-                    className={`inline-flex items-center gap-2.5 rounded-lg px-6 py-3 text-sm font-bold shadow-lg transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0 cursor-pointer ${hudTheme.ctaClass}`}
+                    onClick={() => attemptLaunchRun(false)}
+                    className={`inline-flex items-center gap-2.5 rounded-lg px-6 py-3 text-sm font-bold shadow-lg transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0 cursor-pointer ${
+                      isGrounded
+                        ? 'bg-rose-500 text-white hover:bg-rose-400'
+                        : activeModeLock
+                          ? 'bg-slate-700 text-amber-200 hover:bg-slate-600'
+                          : hudTheme.ctaClass
+                    }`}
                   >
-                    <Play className="h-4 w-4 fill-slate-950" aria-hidden="true" />
-                    <span>Start Run</span>
+                    {isGrounded ? (
+                      <>
+                        <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+                        <span>Repair to Fly</span>
+                      </>
+                    ) : activeModeLock ? (
+                      <>
+                        <Lock className="h-4 w-4" aria-hidden="true" />
+                        <span>Upgrade to Unlock</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4 fill-slate-950" aria-hidden="true" />
+                        <span>Start Run</span>
+                      </>
+                    )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleStartOverdrive}
-                    title="Watch a rewarded ad to launch with 9s full Nitro & invulnerability"
-                    className="inline-flex items-center gap-2 rounded-lg border border-teal-400/50 bg-[#12151f]/90 px-4 py-3 text-xs font-bold text-teal-200 shadow-lg transition-colors hover:bg-teal-500/20 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
-                    <span>Overdrive (Ad)</span>
-                  </button>
+                  {!isGrounded && !activeModeLock && (
+                    <button
+                      type="button"
+                      onClick={handleStartOverdrive}
+                      title="Watch a rewarded ad to launch with 9s full Nitro & invulnerability"
+                      className="inline-flex items-center gap-2 rounded-lg border border-teal-400/50 bg-[#12151f]/90 px-4 py-3 text-xs font-bold text-teal-200 shadow-lg transition-colors hover:bg-teal-500/20 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
+                      <span>Overdrive (Ad)</span>
+                    </button>
+                  )}
 
                   {profile.bestScore > 0 && (
                     <div className="pl-1 text-xs text-slate-100/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
@@ -1240,7 +1335,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Clean Top-Right Wallet & Cloud Account Strip */}
+            {/* Clean Top-Right Wallet, Hull Integrity & Restore Purchases Strip */}
             <div className="pointer-events-auto flex flex-col items-end gap-2">
               <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#12151f]/88 px-3.5 py-2 shadow-lg">
                 <button
@@ -1253,29 +1348,42 @@ export default function App() {
                   <span>{profile.credits.toLocaleString()} SC</span>
                 </button>
                 <div className="h-4 w-px bg-white/15" aria-hidden="true" />
-                {user ? (
-                  <button
-                    type="button"
-                    onClick={() => setHubTab('LEADERBOARD')}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-amber-200 whitespace-nowrap cursor-pointer"
-                  >
-                    {profile.hasSolarPass && (
-                      <Crown className="h-3.5 w-3.5 text-yellow-300" aria-hidden="true" />
-                    )}
-                    <span>{profile.displayName}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleSignIn}
-                    disabled={authBusy}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-amber-300 whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    <LogIn className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    <span>{authBusy ? 'Signing in...' : 'Sign In'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setHubTab('HANGAR')}
+                  title={hullCond.penaltyText}
+                  className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${hullCond.textClass}`}
+                >
+                  {hullCond.status === 'CRITICAL' ? (
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : hullCond.status === 'DAMAGED' ? (
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>Hull {profile.hullIntegrity}%</span>
+                </button>
+                <div className="h-4 w-px bg-white/15" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={handleRestorePurchases}
+                  disabled={restoreBusy}
+                  title="Restore previous purchases from Google Play"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw
+                    className={`h-3.5 w-3.5 text-amber-300 ${restoreBusy ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{restoreBusy ? 'Restoring...' : 'Restore Purchases'}</span>
+                </button>
               </div>
+
+              {hubNotice && hubTab === null && (
+                <div className="max-w-xs rounded-lg border border-amber-400/35 bg-[#12151f]/95 px-3 py-1.5 text-right text-[11px] font-medium text-amber-200 shadow-lg">
+                  {hubNotice}
+                </div>
+              )}
 
               <div className="hidden text-right font-mono text-[11px] text-slate-100/80 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] md:block">
                 A/D · Arrows · Mouse to Steer · Hold Space/Click for Nitro
@@ -1338,14 +1446,6 @@ export default function App() {
                   >
                     <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                     <span>{canFreeWheelSpin ? 'Spin (1)' : 'Spin'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHubTab('LEADERBOARD')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/18 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Trophy className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                    <span>Ranks</span>
                   </button>
                   <button
                     type="button"
@@ -1719,38 +1819,57 @@ export default function App() {
               </div>
             </dl>
 
-            {/* Once-per-run Emergency Revive CTA */}
-            {!hud.reviveUsedThisRun && !runDoubled && (
-              <div className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
+            {/* Hull Wear Alert */}
+            <div className="mt-3 flex items-center justify-between rounded-lg border border-white/10 bg-[#0d1018] px-3 py-2 text-xs">
+              <span className="text-slate-300">
+                Hull Integrity:{' '}
+                <strong className={`font-mono ${hullCond.textClass}`}>
+                  {profile.hullIntegrity}% ({hullCond.label})
+                </strong>
+              </span>
+              {lastHullDamage !== null && (
+                <span className="font-mono text-[11px] font-bold text-rose-400">
+                  -{lastHullDamage}% wear
+                </span>
+              )}
+            </div>
+
+            {/* Emergency Revive CTA (Free VIP/Mythic Reboots first, then SC OR Watch 2 Rewarded Ads) */}
+            {(hud.freeRevivesRemaining > 0 || !hud.reviveUsedThisRun) && !runDoubled && (
+              <div className="mt-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-emerald-200">
                     {hud.endReason === 'TIME'
                       ? 'Time Extension Reboot (+25s)'
-                      : 'Emergency Shield Reboot (+2 Shields)'}
+                      : `Emergency Shield Reboot (+${Math.min(hud.maxShields, Math.max(2, Math.ceil(hud.maxShields * 0.5)))} Shields)`}
                   </span>
-                  <span className="text-[11px] text-slate-300">Clears nearby hazards</span>
+                  <span className="text-[11px] text-slate-300">
+                    {hud.freeRevivesRemaining > 0
+                      ? `${hud.freeRevivesRemaining} free left`
+                      : 'Clears nearby hazards'}
+                  </span>
                 </div>
                 <div className="mt-2.5 flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={!profile.hasSolarPass && profile.credits < REVIVE_COST_CREDITS}
+                    disabled={hud.freeRevivesRemaining <= 0 && profile.credits < REVIVE_COST_CREDITS}
                     onClick={handleReviveWithPassOrCredits}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 cursor-pointer whitespace-nowrap disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
                     <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                     <span>
-                      {profile.hasSolarPass
-                        ? 'Free Reboot (Solar Pass)'
-                        : `Reboot · ${REVIVE_COST_CREDITS} SC`}
+                      {hud.freeRevivesRemaining > 0
+                        ? `Free Reboot (${hud.freeRevivesRemaining} Left)`
+                        : `Reboot · ${REVIVE_COST_CREDITS.toLocaleString()} SC`}
                     </span>
                   </button>
-                  {!profile.hasSolarPass && (
+                  {hud.freeRevivesRemaining <= 0 && (
                     <button
                       type="button"
                       onClick={handleReviveWithAd}
                       className="rounded-lg border border-teal-400/40 bg-teal-500/15 px-3 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-500/25 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      Free (Ad)
+                      Watch {REVIVE_AD_COUNT} Ads ({reviveAdsWatched}/{REVIVE_AD_COUNT})
                     </button>
                   )}
                 </div>
@@ -1803,6 +1922,133 @@ export default function App() {
         </div>
       )}
 
+      {/* === GROUNDED / CRITICAL HULL REPAIR PROMPT === */}
+      {groundedPromptOpen && hubTab === null && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Aircraft Grounded — Repair Required"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/55 bg-[#141520] p-6 shadow-2xl">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-400">
+              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <span>Critical Hull · {profile.hullIntegrity}%</span>
+            </div>
+            <h2 className="mt-1 font-display text-2xl font-bold text-white">
+              Aircraft Grounded
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+              Canyon abrasion and shield impacts reduced your airframe below{' '}
+              <span className="font-mono font-bold text-white">
+                {HULL_CRITICAL_THRESHOLD + 1}%
+              </span>
+              . Complete a repair using Solar Credits, rewarded ads, or an instant overhaul kit to launch again.
+            </p>
+
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-900 border border-white/10">
+              <div
+                className="h-full bg-rose-500 transition-[width] duration-300"
+                style={{ width: `${profile.hullIntegrity}%` }}
+              />
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => handleWatchRepairAd('PARTIAL')}
+                className="flex w-full items-center justify-between rounded-xl border border-teal-400/50 bg-teal-400/18 px-4 py-3 text-xs font-bold text-teal-200 hover:bg-teal-400/28 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span>Field Patch (+{REPAIR_PARTIAL_AMOUNT}% Hull)</span>
+                </span>
+                <span className="font-mono whitespace-nowrap">
+                  Watch {REPAIR_PARTIAL_ADS} Ads ({Math.min(profile.repairAdsProgress, REPAIR_PARTIAL_ADS)}/{REPAIR_PARTIAL_ADS})
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleWatchRepairAd('FULL')}
+                className="flex w-full items-center justify-between rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-4 py-3 text-xs font-bold text-emerald-200 hover:bg-emerald-500/28 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  <span>Full Overhaul (100% Hull)</span>
+                </span>
+                <span className="font-mono whitespace-nowrap">
+                  Watch {REPAIR_FULL_ADS} Ads ({profile.repairAdsProgress}/{REPAIR_FULL_ADS})
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={profile.credits < repairCosts.partialCostSc}
+                  onClick={() => handleRepairWithCredits('PARTIAL')}
+                  className={`rounded-lg py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                    profile.credits >= repairCosts.partialCostSc
+                      ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
+                      : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  Patch · {repairCosts.partialCostSc.toLocaleString()} SC
+                </button>
+                <button
+                  type="button"
+                  disabled={profile.credits < repairCosts.fullCostSc}
+                  onClick={() => handleRepairWithCredits('FULL')}
+                  className={`rounded-lg py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                    profile.credits >= repairCosts.fullCostSc
+                      ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300 cursor-pointer'
+                      : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  Full · {repairCosts.fullCostSc.toLocaleString()} SC
+                </button>
+              </div>
+
+              {instantRepairPack && (
+                <button
+                  type="button"
+                  disabled={checkoutBusyId === instantRepairPack.id}
+                  onClick={() => handlePurchaseProduct(instantRepairPack)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-yellow-400 py-3 font-mono text-xs font-bold text-slate-950 hover:bg-yellow-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <Zap className="h-4 w-4 fill-current" aria-hidden="true" />
+                  <span>
+                    {checkoutBusyId === instantRepairPack.id
+                      ? 'Opening Checkout...'
+                      : `Instant 100% Repair Kit + 4,000 SC · ${instantRepairPack.priceUsd}`}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setGroundedPromptOpen(false);
+                  setHubTab('HANGAR');
+                }}
+                className="text-xs font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+              >
+                Open Hangar Upgrades
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroundedPromptOpen(false)}
+                className="text-xs font-medium text-slate-400 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* === TABBED PILOT HUB MODAL === */}
       {hubTab !== null && (
         <GameHubModal
@@ -1810,23 +2056,18 @@ export default function App() {
           onTabChange={setHubTab}
           onClose={() => setHubTab(null)}
           profile={profile}
-          isSignedIn={Boolean(user)}
-          authBusy={authBusy}
-          onSignIn={handleSignIn}
-          onSignOut={handleSignOut}
-          onUpdateCallsign={handleUpdateCallsign}
+          restoreBusy={restoreBusy}
+          onRestorePurchases={handleRestorePurchases}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuyLivery={handleSelectOrBuyLivery}
           onEquipOrBuyPlane={handleEquipOrBuyPlane}
-          onEquipOrBuyFont={handleEquipOrBuyFont}
+          onEquipOrBuyTopography={handleEquipOrBuyTopography}
           onEquipOrBuyTrail={handleEquipOrBuyTrail}
           onEquipOrBuyHudTheme={handleEquipOrBuyHudTheme}
+          onRepairWithCredits={handleRepairWithCredits}
+          onWatchRepairAd={handleWatchRepairAd}
           onClaimMission={handleClaimMission}
           onClaimDailyStreak={handleClaimDailyStreak}
-          leaderboard={leaderboard}
-          leaderboardLoading={leaderboardLoading}
-          onRefreshLeaderboard={refreshLeaderboard}
-          stripeConfigured={stripeConfigured}
           checkoutBusyId={checkoutBusyId}
           onPurchaseProduct={handlePurchaseProduct}
           onRequestStoreAd={handleRequestStoreAd}

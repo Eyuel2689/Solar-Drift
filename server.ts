@@ -16,8 +16,9 @@ interface ServerProduct {
   amountCents: number;
   credits: number;
   grantsSolarPass: boolean;
+  restoresHull?: boolean;
   planes?: string[];
-  fonts?: string[];
+  topographies?: string[];
   trails?: string[];
   hudThemes?: string[];
 }
@@ -27,33 +28,44 @@ const CATALOG: Record<string, ServerProduct> = {
   solar_pass_vip: {
     id: 'solar_pass_vip',
     name: 'Solar Drift — Solar Pass VIP',
-    description: 'Lifetime 2x Solar Credits, Phantom Gold livery, 1 free revive per run, and +500 bonus SC.',
+    description:
+      'Lifetime 2x Solar Credits, Phantom Gold livery, 100% hull restore, 1 free revive per run, mode unlocks, and +12,000 SC.',
     amountCents: 499,
-    credits: 500,
+    credits: 12000,
     grantsSolarPass: true,
+    restoresHull: true,
   },
-  pack_starter_600: {
-    id: 'pack_starter_600',
-    name: 'Solar Drift — Starter Cell Pack (600 SC)',
-    description: '600 Solar Credits for craft upgrades and liveries.',
+  repair_kit_instant: {
+    id: 'repair_kit_instant',
+    name: 'Solar Drift — Instant Repair Kit',
+    description: 'Immediate 100% aircraft hull overhaul + 4,000 Solar Credits.',
+    amountCents: 99,
+    credits: 4000,
+    grantsSolarPass: false,
+    restoresHull: true,
+  },
+  pack_starter_15k: {
+    id: 'pack_starter_15k',
+    name: 'Solar Drift — Starter Cell Pack (15,000 SC)',
+    description: '15,000 Solar Credits for craft upgrades, repairs, and liveries.',
     amountCents: 199,
-    credits: 600,
+    credits: 15000,
     grantsSolarPass: false,
   },
-  pack_vault_1800: {
-    id: 'pack_vault_1800',
-    name: 'Solar Drift — Canyon Vault (1,800 SC)',
-    description: '1,800 Solar Credits including +20% bonus.',
+  pack_vault_45k: {
+    id: 'pack_vault_45k',
+    name: 'Solar Drift — Canyon Vault (45,000 SC)',
+    description: '45,000 Solar Credits including +20% bonus.',
     amountCents: 499,
-    credits: 1800,
+    credits: 45000,
     grantsSolarPass: false,
   },
-  pack_treasury_4200: {
-    id: 'pack_treasury_4200',
-    name: 'Solar Drift — Apex Treasury (4,200 SC)',
-    description: '4,200 Solar Credits including +40% bonus.',
+  pack_treasury_120k: {
+    id: 'pack_treasury_120k',
+    name: 'Solar Drift — Apex Treasury (120,000 SC)',
+    description: '120,000 Solar Credits including +40% bonus.',
     amountCents: 999,
-    credits: 4200,
+    credits: 120000,
     grantsSolarPass: false,
   },
 
@@ -61,37 +73,47 @@ const CATALOG: Record<string, ServerProduct> = {
   bundle_apex_fleet: {
     id: 'bundle_apex_fleet',
     name: 'Solar Drift — Apex Fleet Pack',
-    description: 'Unlocks all 3 premium IAP 3D aircraft models + 1,000 bonus Solar Credits.',
-    amountCents: 999,
-    credits: 1000,
+    description: 'Unlocks all 5 premium IAP 3D aircraft models + 15,000 bonus Solar Credits.',
+    amountCents: 1499,
+    credits: 15000,
     grantsSolarPass: false,
-    planes: ['NEEDLE_X9', 'TITAN_GUNSHIP', 'SERAPH_SOLAR'],
+    planes: ['NEEDLE_X9', 'TITAN_GUNSHIP', 'PHANTOM_MANTA', 'SERAPH_SOLAR', 'APEX_VALHALLA'],
   },
-  bundle_typography_studio: {
-    id: 'bundle_typography_studio',
-    name: 'Solar Drift — Master Typography Pack',
-    description: 'Unlocks all 3 premium IAP display font packs + 300 bonus SC.',
-    amountCents: 449,
-    credits: 300,
+  bundle_world_atlas: {
+    id: 'bundle_world_atlas',
+    name: 'Solar Drift — World Atlas Topography',
+    description: 'Unlocks all 4 premium IAP 3D landscape topographies + 8,000 bonus SC.',
+    amountCents: 899,
+    credits: 8000,
     grantsSolarPass: false,
-    fonts: ['SYNE_AVANT', 'PRESS_START_RETRO', 'CINZEL_APEX'],
+    topographies: ['GLACIAL_FJORD', 'OBSIDIAN_CALDERA', 'MARS_VALLES', 'NEBULA_CITADEL'],
   },
   bundle_fx_cockpit: {
     id: 'bundle_fx_cockpit',
     name: 'Solar Drift — FX & Cockpit Ultimate',
-    description: 'Unlocks all premium IAP plasma trails (incl. Prismatic) + VIP HUD themes + 400 SC.',
-    amountCents: 599,
-    credits: 400,
+    description: 'Unlocks all 4 premium IAP plasma trails + all 4 premium HUD themes + 6,000 SC.',
+    amountCents: 799,
+    credits: 6000,
     grantsSolarPass: false,
-    trails: ['PLASMA_CRIMSON', 'PLASMA_VIOLET', 'PLASMA_PRISM'],
-    hudThemes: ['HUD_CYBER', 'HUD_GOLD'],
+    trails: ['PLASMA_CRIMSON', 'PLASMA_VIOLET', 'PLASMA_GOLD_NOVA', 'PLASMA_PRISM'],
+    hudThemes: ['HUD_CYBER', 'HUD_ARCTIC', 'HUD_GOLD', 'HUD_OBSIDIAN'],
+  },
+  bundle_repair_overhaul: {
+    id: 'bundle_repair_overhaul',
+    name: 'Solar Drift — Emergency Overhaul Kit',
+    description: 'Instant 100% aircraft hull restore + 5,000 bonus Solar Credits.',
+    amountCents: 199,
+    credits: 5000,
+    grantsSolarPass: false,
+    restoresHull: true,
   },
 
   // === PREMIUM 3D PLANES (IAP EXCLUSIVE) ===
   plane_needle_x9: {
     id: 'plane_needle_x9',
     name: 'Solar Drift — Needle X-9 Formula Jet',
-    description: 'Forward-swept triple-turbine Mach jet (+10% Nitro top surge).',
+    description:
+      '+1 Shield, +14% Speed, +22% Surge, 1.35x SC, -20% hull wear, and instant Hyper Mach access.',
     amountCents: 399,
     credits: 0,
     grantsSolarPass: false,
@@ -100,56 +122,87 @@ const CATALOG: Record<string, ServerProduct> = {
   plane_titan_gunship: {
     id: 'plane_titan_gunship',
     name: 'Solar Drift — Titan Twin-Boom Interceptor',
-    description: 'Armored twin-fuselage quad-thruster craft (+1 max shield slot).',
+    description:
+      '+2 Shields, +16% Speed, -35% hull wear, 1.5x SC, 3s launch shield, and Hyper Mach access.',
     amountCents: 499,
     credits: 0,
     grantsSolarPass: false,
     planes: ['TITAN_GUNSHIP'],
   },
+  plane_phantom_manta: {
+    id: 'plane_phantom_manta',
+    name: 'Solar Drift — Phantom Manta Flying Wing',
+    description:
+      '+2 Shields, +20% Speed, +28% Surge & Agility, 1.7x SC, 5s overdrive launch, unlocks Apex Overdrive (2.5x SC).',
+    amountCents: 599,
+    credits: 0,
+    grantsSolarPass: false,
+    planes: ['PHANTOM_MANTA'],
+  },
   plane_seraph_solar: {
     id: 'plane_seraph_solar',
     name: 'Solar Drift — Seraph Halo Mythic Wing',
-    description: 'Exotic orbital ring-wing craft with rotating gyro halo (+1 shield, +10% surge & agility).',
+    description:
+      '+3 Shields, +26% Speed, 2.0x SC, -55% wear, 1 free revive/run, 7s overdrive, unlocks all modes.',
     amountCents: 699,
     credits: 0,
     grantsSolarPass: false,
     planes: ['SERAPH_SOLAR'],
   },
+  plane_apex_valhalla: {
+    id: 'plane_apex_valhalla',
+    name: 'Solar Drift — Apex Valhalla Flagship',
+    description:
+      '+4 Shields, +34% Speed, 2.6x SC, auto-regen shield, 2 free revives/run, -70% wear, 10s overdrive, Sovereign All-Access.',
+    amountCents: 999,
+    credits: 0,
+    grantsSolarPass: false,
+    planes: ['APEX_VALHALLA'],
+  },
 
-  // === PREMIUM TYPOGRAPHY PACKS (IAP EXCLUSIVE) ===
-  font_syne_avant: {
-    id: 'font_syne_avant',
-    name: 'Solar Drift — Syne Motorsport Typography',
-    description: 'Ultra-wide editorial motorsport headline & Space Mono telemetry pack.',
-    amountCents: 199,
-    credits: 0,
-    grantsSolarPass: false,
-    fonts: ['SYNE_AVANT'],
-  },
-  font_press_start_retro: {
-    id: 'font_press_start_retro',
-    name: 'Solar Drift — Arcade 8-Bit Typography',
-    description: 'Authentic retro coin-op pixel display font for score & callouts.',
-    amountCents: 199,
-    credits: 0,
-    grantsSolarPass: false,
-    fonts: ['PRESS_START_RETRO'],
-  },
-  font_cinzel_apex: {
-    id: 'font_cinzel_apex',
-    name: 'Solar Drift — Cinzel Royal Gold Typography',
-    description: 'Chiseled luxury serif typography with gold-leaf gradient title sheen.',
+  // === PREMIUM 3D TOPOGRAPHY LANDSCAPES (IAP EXCLUSIVE) ===
+  topo_glacial_fjord: {
+    id: 'topo_glacial_fjord',
+    name: 'Solar Drift — Glacial Fjord Topography',
+    description: 'Arctic ice cliffs with 1.40x SC, 1.25x Score, and -15% cryo hull wear.',
     amountCents: 249,
     credits: 0,
     grantsSolarPass: false,
-    fonts: ['CINZEL_APEX'],
+    topographies: ['GLACIAL_FJORD'],
+  },
+  topo_obsidian_caldera: {
+    id: 'topo_obsidian_caldera',
+    name: 'Solar Drift — Obsidian Caldera Topography',
+    description: 'Volcanic basalt trench with 1.60x SC, 1.40x Score, and +20% thermal nitro recharge.',
+    amountCents: 299,
+    credits: 0,
+    grantsSolarPass: false,
+    topographies: ['OBSIDIAN_CALDERA'],
+  },
+  topo_mars_valles: {
+    id: 'topo_mars_valles',
+    name: 'Solar Drift — Mars Valles Topography',
+    description: 'Off-world mega chasm with 1.85x SC, 1.60x Score, and +16% low-gravity jump boost.',
+    amountCents: 349,
+    credits: 0,
+    grantsSolarPass: false,
+    topographies: ['MARS_VALLES'],
+  },
+  topo_nebula_citadel: {
+    id: 'topo_nebula_citadel',
+    name: 'Solar Drift — Nebula Citadel Topography',
+    description: 'Deep-space crystalline rift with 2.25x SC, 1.90x Score, +28% recharge, and -22% hull wear.',
+    amountCents: 499,
+    credits: 0,
+    grantsSolarPass: false,
+    topographies: ['NEBULA_CITADEL'],
   },
 
   // === PREMIUM PLASMA TRAILS (IAP EXCLUSIVE) ===
   trail_plasma_crimson: {
     id: 'trail_plasma_crimson',
     name: 'Solar Drift — Crimson Overburn Trail',
-    description: 'Aggressive ruby-red military jet afterburner cone.',
+    description: 'Ruby military afterburner: +10% Nitro Surge, -16% Drain, +12% SC.',
     amountCents: 149,
     credits: 0,
     grantsSolarPass: false,
@@ -163,6 +216,15 @@ const CATALOG: Record<string, ServerProduct> = {
     credits: 0,
     grantsSolarPass: false,
     trails: ['PLASMA_VIOLET'],
+  },
+  trail_plasma_gold_nova: {
+    id: 'trail_plasma_gold_nova',
+    name: 'Solar Drift — Supernova Gold Trail',
+    description: 'Molten white-gold royal jet thruster plume.',
+    amountCents: 249,
+    credits: 0,
+    grantsSolarPass: false,
+    trails: ['PLASMA_GOLD_NOVA'],
   },
   trail_plasma_prism: {
     id: 'trail_plasma_prism',
@@ -184,6 +246,15 @@ const CATALOG: Record<string, ServerProduct> = {
     grantsSolarPass: false,
     hudThemes: ['HUD_CYBER'],
   },
+  hud_arctic_glass: {
+    id: 'hud_arctic_glass',
+    name: 'Solar Drift — Arctic Pulse HUD Theme',
+    description: 'Crisp glacier ice-blue cockpit instrumentation.',
+    amountCents: 249,
+    credits: 0,
+    grantsSolarPass: false,
+    hudThemes: ['HUD_ARCTIC'],
+  },
   hud_imperial_gold: {
     id: 'hud_imperial_gold',
     name: 'Solar Drift — Imperial Gold HUD Theme',
@@ -192,6 +263,15 @@ const CATALOG: Record<string, ServerProduct> = {
     credits: 0,
     grantsSolarPass: false,
     hudThemes: ['HUD_GOLD'],
+  },
+  hud_obsidian_rose: {
+    id: 'hud_obsidian_rose',
+    name: 'Solar Drift — Obsidian Rose HUD Theme',
+    description: 'Stealth rose-gold & copper luxury interceptor HUD.',
+    amountCents: 349,
+    credits: 0,
+    grantsSolarPass: false,
+    hudThemes: ['HUD_OBSIDIAN'],
   },
 };
 
@@ -231,7 +311,10 @@ async function startServer() {
 
   app.post('/api/checkout/create-session', async (req, res) => {
     const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
-    const uid = typeof req.body?.uid === 'string' ? req.body.uid.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128) : 'guest';
+    const uid =
+      typeof req.body?.uid === 'string'
+        ? req.body.uid.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 128)
+        : 'guest';
 
     const product = CATALOG[productId];
     if (!product) {
@@ -241,10 +324,9 @@ async function startServer() {
 
     const stripeKey = getStripeKey();
     if (!stripeKey) {
-      res.status(200).json({
+      res.status(503).json({
         configured: false,
-        mode: 'sandbox_ready',
-        message: 'Add STRIPE_SECRET_KEY in AI Studio Secrets to enable live Stripe Checkout.',
+        error: 'Live payment checkout is currently unavailable. Please configure Stripe.',
       });
       return;
     }
