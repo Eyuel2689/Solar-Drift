@@ -15,10 +15,10 @@
     "android:aab": "VITE_ADMOB_TEST_MODE=false npm run cap:sync && cd android && ./gradlew bundleRelease -PadmobTestMode=false"
   },
   "dependencies": {
-    "@capacitor-community/admob": "^8.5.1",
-    "@capacitor/android": "^8.6.3",
-    "@capacitor/cli": "^8.6.3",
-    "@capacitor/core": "^8.6.3",
+    "@capacitor-community/admob": "9.0.0",
+    "@capacitor/android": "9.1.1",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/core": "9.1.1",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.187.0",

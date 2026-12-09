@@ -96,7 +96,7 @@ export async function tryShowNativeRewardedAd(
   if (capAdMob?.prepareRewardVideoAd && capAdMob?.showRewardVideoAd) {
     try {
       if (!capacitorAdMobInitialized && capAdMob.initialize) {
-        await capAdMob.initialize({ initializeForTesting: ADMOB_CONFIG.isTesting });
+        await capAdMob.initialize();
         capacitorAdMobInitialized = true;
       }
       await capAdMob.prepareRewardVideoAd({

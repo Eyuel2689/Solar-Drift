@@ -173,7 +173,7 @@ jobs:
           echo "Building Solar Drift v$VNAME (versionCode $VCODE)"
 
       # =========================================================================
-      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (SIGNED, WIDE LANDSCAPE)
+      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (SIGNED, PORTRAIT)
       # =========================================================================
       - name: Build web assets for Test APK (TEST ADS ONLY)
         env:
@@ -215,7 +215,7 @@ jobs:
           "$APKSIGNER" verify --print-certs single-bundle/solar-drift-test.apk
 
       # =========================================================================
-      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (SIGNED, WIDE LANDSCAPE)
+      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (SIGNED, PORTRAIT)
       # =========================================================================
       - name: Build web assets for Play Store AAB (REAL ADS)
         if: steps.keystore.outputs.signed == 'true'
@@ -256,7 +256,7 @@ jobs:
         run: |
           cat > single-bundle/README.txt <<EOF
           SOLAR DRIFT — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})
-          Orientation: Wide Landscape Only (sensorLandscape)
+          Orientation: Portrait Only
 
           Contents:
           - solar-drift-test.apk       -> Signed test APK (Google TEST ads ONLY — install on Android phone to test)
@@ -271,9 +271,9 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Everything is packaged inside **one single download**: **\`solar-drift-android-package\`**" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **\`solar-drift-test.apk\`** — Signed & verified · **Google Test Ads ONLY** · Wide Landscape" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **\`solar-drift-test.apk\`** — Signed & verified · **Google Test Ads ONLY** · Portrait" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            echo "- **\`solar-drift-playstore.aab\`** — Signed & verified · **Live Production AdMob Ads** · Wide Landscape" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **\`solar-drift-playstore.aab\`** — Signed & verified · **Live Production AdMob Ads** · Portrait" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "${{ steps.keystore.outputs.generated }}" = "true" ]; then
             echo "- **\`signing-key/\`** — Permanent Play Store upload keystore + passwords + fingerprints (auto-expires in **1 day**)" >> "$GITHUB_STEP_SUMMARY"
