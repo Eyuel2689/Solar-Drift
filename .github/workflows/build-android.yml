@@ -1,4 +1,4 @@
-name: Build Android APK & AAB
+name: Build Solar Drift Android Bundle
 
 on:
   push:
@@ -16,13 +16,18 @@ on:
         description: 'Android versionCode integer (defaults to run number)'
         required: false
         default: ''
+      regenerate_keystore:
+        description: 'Generate a brand-new upload keystore (only if you have NOT published to Play Store yet)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
   build-android:
-    name: Build Signed Test APK & Play Store AAB
+    name: Build Single Signed Android Package (APK + AAB + Key)
     runs-on: ubuntu-latest
 
     steps:
@@ -48,17 +53,19 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Prepare release upload keystore (decode secret or auto-generate first-time key)
+      - name: Prepare release upload keystore (saved secret or auto-generated key)
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FORCE_REGEN: ${{ github.event.inputs.regenerate_keystore }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+          mkdir -p single-bundle
+          if [ "$FORCE_REGEN" != "true" ] && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/release.keystore
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "generated=false" >> "$GITHUB_OUTPUT"
@@ -68,7 +75,7 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Using saved GitHub Secret upload keystore."
           elif [ "$EVENT_NAME" != "pull_request" ]; then
-            mkdir -p keystore-bundle
+            mkdir -p single-bundle/signing-key
             STORE_PASS=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)
             KEY_PASS="$STORE_PASS"
             ALIAS="solar-drift-upload"
@@ -78,7 +85,7 @@ jobs:
             echo "::add-mask::$KEY_PASS"
 
             keytool -genkeypair -v \
-              -keystore keystore-bundle/solar-drift-upload.jks \
+              -keystore single-bundle/signing-key/solar-drift-upload.jks \
               -storetype JKS \
               -keyalg RSA \
               -keysize 2048 \
@@ -88,43 +95,43 @@ jobs:
               -keypass "$KEY_PASS" \
               -dname "CN=Solar Drift Studio, O=Solar Drift Studio, C=US"
 
-            cp keystore-bundle/solar-drift-upload.jks android/app/release.keystore
-            base64 -w 0 keystore-bundle/solar-drift-upload.jks > keystore-bundle/ANDROID_KEYSTORE_BASE64.txt
+            cp single-bundle/signing-key/solar-drift-upload.jks android/app/release.keystore
+            base64 -w 0 single-bundle/signing-key/solar-drift-upload.jks > single-bundle/signing-key/ANDROID_KEYSTORE_BASE64.txt
 
             keytool -export -rfc \
-              -keystore keystore-bundle/solar-drift-upload.jks \
+              -keystore single-bundle/signing-key/solar-drift-upload.jks \
               -alias "$ALIAS" \
               -storepass "$STORE_PASS" \
-              -file keystore-bundle/upload_certificate.pem
+              -file single-bundle/signing-key/upload_certificate.pem
 
             keytool -list -v \
-              -keystore keystore-bundle/solar-drift-upload.jks \
+              -keystore single-bundle/signing-key/solar-drift-upload.jks \
               -alias "$ALIAS" \
               -storepass "$STORE_PASS" \
-              | grep -E 'SHA1:|SHA256:' > keystore-bundle/fingerprints.txt
+              | grep -E 'SHA1:|SHA256:' > single-bundle/signing-key/fingerprints.txt
 
-            cat > keystore-bundle/GITHUB_SECRETS_SETUP.txt <<EOF
+            cat > single-bundle/signing-key/GITHUB_SECRETS_SETUP.txt <<EOF
           ============================================================
           SOLAR DRIFT — PERMANENT UPLOAD KEYSTORE (KEEP PRIVATE!)
           ============================================================
           This EXACT key signed the solar-drift-playstore.aab and
-          solar-drift-test.apk from this workflow run.
+          solar-drift-test.apk inside this bundle.
 
           REQUIRED FOR FUTURE UPDATES:
-          1. Save this entire folder offline (cloud drive / password manager).
+          1. Save this signing-key folder offline (cloud drive / password manager).
           2. Add these 4 Repository Secrets in GitHub:
              Settings -> Secrets and variables -> Actions -> New repository secret
 
-             ANDROID_KEYSTORE_BASE64   = (paste the entire single line in ANDROID_KEYSTORE_BASE64.txt)
+             ANDROID_KEYSTORE_BASE64   = (paste entire single line from ANDROID_KEYSTORE_BASE64.txt)
              ANDROID_KEYSTORE_PASSWORD = $STORE_PASS
              ANDROID_KEY_ALIAS         = $ALIAS
              ANDROID_KEY_PASSWORD      = $KEY_PASS
 
-          3. Delete the keystore artifact from GitHub Actions after downloading it.
+          3. Delete the GitHub Actions artifact after downloading it.
           4. NEVER commit solar-drift-upload.jks or passwords to Git.
 
           Certificate Fingerprints:
-          $(cat keystore-bundle/fingerprints.txt)
+          $(cat single-bundle/signing-key/fingerprints.txt)
           ============================================================
           EOF
 
@@ -166,7 +173,7 @@ jobs:
           echo "Building Solar Drift v$VNAME (versionCode $VCODE)"
 
       # =========================================================================
-      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (ALWAYS SIGNED, NEVER UNSIGNED)
+      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (SIGNED, WIDE LANDSCAPE)
       # =========================================================================
       - name: Build web assets for Test APK (TEST ADS ONLY)
         env:
@@ -198,20 +205,17 @@ jobs:
 
       - name: Verify and stage signed Test APK
         run: |
-          mkdir -p release-artifacts
+          set -euo pipefail
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
-
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/solar-drift-test.apk
+            cp android/app/build/outputs/apk/release/app-release.apk single-bundle/solar-drift-test.apk
           else
-            cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/solar-drift-test.apk
+            cp android/app/build/outputs/apk/debug/app-debug.apk single-bundle/solar-drift-test.apk
           fi
-
-          # Strict check: fail build if APK is not validly signed
-          "$APKSIGNER" verify --print-certs release-artifacts/solar-drift-test.apk
+          "$APKSIGNER" verify --print-certs single-bundle/solar-drift-test.apk
 
       # =========================================================================
-      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (ALWAYS SIGNED, NEVER UNSIGNED)
+      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (SIGNED, WIDE LANDSCAPE)
       # =========================================================================
       - name: Build web assets for Play Store AAB (REAL ADS)
         if: steps.keystore.outputs.signed == 'true'
@@ -241,73 +245,59 @@ jobs:
         if: steps.keystore.outputs.signed == 'true'
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/bundle/release/app-release.aab release-artifacts/solar-drift-playstore.aab
-          # Verify AAB cryptographic signature without -strict (Google Play upload keys are self-signed, which makes -strict return exit code 4)
-          VERIFY_OUT=$(jarsigner -verify release-artifacts/solar-drift-playstore.aab)
+          cp android/app/build/outputs/bundle/release/app-release.aab single-bundle/solar-drift-playstore.aab
+          # Verify AAB cryptographic signature without -strict (Google Play upload keys are self-signed)
+          VERIFY_OUT=$(jarsigner -verify single-bundle/solar-drift-playstore.aab)
           echo "$VERIFY_OUT"
           echo "$VERIFY_OUT" | grep -q "jar verified."
-          # Confirm the AAB actually contains a signature block (reject unsigned bundles)
-          jar tf release-artifacts/solar-drift-playstore.aab | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'
-          ls -lh release-artifacts/
+          jar tf single-bundle/solar-drift-playstore.aab | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'
+
+      - name: Add README inside single bundle
+        run: |
+          cat > single-bundle/README.txt <<EOF
+          SOLAR DRIFT — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})
+          Orientation: Wide Landscape Only (sensorLandscape)
+
+          Contents:
+          - solar-drift-test.apk       -> Signed test APK (Google TEST ads ONLY — install on Android phone to test)
+          - solar-drift-playstore.aab  -> Signed Play Store bundle (LIVE production ads — upload to Google Play Console)
+          - signing-key/               -> Included when a new upload key is generated (SAVE OFFLINE & add to GitHub Secrets!)
+          EOF
+          ls -lhR single-bundle/
 
       - name: Write build summary
         run: |
-          echo "## Solar Drift Android Build v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Solar Drift Single Android Package — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Everything is packaged inside **one single download**: **\`solar-drift-android-package\`**" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **\`solar-drift-test.apk\`** — Signed & verified · **Google Test Ads ONLY** · Wide Landscape" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            echo "- **Test APK:** \`solar-drift-test.apk\` — **Signed & verified** · **Google Test Ads ONLY** (test App ID & rewarded unit ID)" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Play Store AAB:** \`solar-drift-playstore.aab\` — **Signed & verified** · **Live Production AdMob Ads** (IDs kept private)" >> "$GITHUB_STEP_SUMMARY"
-            if [ "${{ steps.keystore.outputs.generated }}" = "true" ]; then
-              echo "- **Upload Signing Key:** \`solar-drift-upload-keystore-SAVE-FOR-UPDATES\` — **NEW key generated for this build!**" >> "$GITHUB_STEP_SUMMARY"
-              echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "### IMPORTANT: Save Your Signing Key for Future Play Store Updates" >> "$GITHUB_STEP_SUMMARY"
-              echo "1. Download **\`solar-drift-upload-keystore-SAVE-FOR-UPDATES\`** below (auto-expires in **1 day**)." >> "$GITHUB_STEP_SUMMARY"
-              echo "2. Back up \`solar-drift-upload.jks\` and \`GITHUB_SECRETS_SETUP.txt\` permanently offline." >> "$GITHUB_STEP_SUMMARY"
-              echo "3. Add the 4 secrets from \`GITHUB_SECRETS_SETUP.txt\` under **Settings → Secrets and variables → Actions** so all future builds reuse this exact key." >> "$GITHUB_STEP_SUMMARY"
-              echo "4. **Delete** the keystore artifact from this run once downloaded." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- **Signing Key:** Reused your saved permanent GitHub Secrets upload keystore." >> "$GITHUB_STEP_SUMMARY"
-            fi
-          else
-            echo "- **Test APK:** \`solar-drift-test.apk\` — **Signed** (Android debug key) · **Google Test Ads ONLY**" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Play Store AAB:** Skipped on pull request without signing secrets." >> "$GITHUB_STEP_SUMMARY"
+            echo "- **\`solar-drift-playstore.aab\`** — Signed & verified · **Live Production AdMob Ads** · Wide Landscape" >> "$GITHUB_STEP_SUMMARY"
           fi
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "> Remember to **unzip** the GitHub Actions artifact before installing the \`.apk\` on your Android device." >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.keystore.outputs.generated }}" = "true" ]; then
+            echo "- **\`signing-key/\`** — Permanent Play Store upload keystore + passwords + fingerprints (auto-expires in **1 day**)" >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "> **IMPORTANT:** Unzip the package, back up \`signing-key/\` offline, add the 4 secrets from \`GITHUB_SECRETS_SETUP.txt\` in **Settings → Secrets and variables → Actions**, then delete the artifact from this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Upload signed Test APK (test ads only)
-        uses: actions/upload-artifact@v6
-        with:
-          name: solar-drift-test-apk
-          path: release-artifacts/solar-drift-test.apk
-          retention-days: 30
-
-      - name: Upload signed Play Store AAB (real production ads)
-        if: steps.keystore.outputs.signed == 'true'
-        uses: actions/upload-artifact@v6
-        with:
-          name: solar-drift-playstore-aab
-          path: release-artifacts/solar-drift-playstore.aab
-          retention-days: 30
-
-      - name: Upload newly generated signing key (download, back up, add secrets, then delete)
+      # Single consolidated artifact download (1-day retention when containing a newly generated private key, else 30 days)
+      - name: Upload single package (with newly generated signing key)
         if: steps.keystore.outputs.generated == 'true'
         uses: actions/upload-artifact@v6
         with:
-          name: solar-drift-upload-keystore-SAVE-FOR-UPDATES
-          path: keystore-bundle/
+          name: solar-drift-android-package
+          path: single-bundle/
           retention-days: 1
 
-      - name: Clean up decoded keystore
-        if: always()
-        run: rm -rf android/app/release.keystore keystore-bundle
+      - name: Upload single package (APK + AAB)
+        if: steps.keystore.outputs.generated != 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: solar-drift-android-package
+          path: single-bundle/
+          retention-days: 30
 
-      - name: Attach signed artifacts to GitHub Release (on v* tags)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            release-artifacts/solar-drift-test.apk \
-            release-artifacts/solar-drift-playstore.aab \
-            --generate-notes
+      - name: Clean up decoded keystore & bundle
+        if: always()
+        run: rm -rf android/app/release.keystore single-bundle

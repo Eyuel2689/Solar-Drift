@@ -12,6 +12,7 @@ coverage/
 *.keystore
 keystore-backup/
 release-artifacts/
+single-bundle/
 android/.gradle/
 android/build/
 android/app/build/

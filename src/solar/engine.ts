@@ -206,6 +206,7 @@ export class SolarDriftEngine {
 
   // Resize & context handlers
   private handleResizeBound: () => void;
+  private resizeObserver: ResizeObserver | null = null;
   private handleKeyDownBound: (e: KeyboardEvent) => void;
   private handleKeyUpBound: (e: KeyboardEvent) => void;
 
@@ -1000,20 +1001,26 @@ export class SolarDriftEngine {
     this.touchBoostHold = active;
   }
 
-  public setPointerSteer(clientX: number) {
+  public setPointerSteer(clientX: number, clientY?: number, rotatedLandscape = false) {
     if (this.gameState !== 'PLAYING') return;
     const rect = this.container.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const norm = ((clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+    let norm: number;
+    if (rotatedLandscape && clientY !== undefined) {
+      if (rect.height <= 0) return;
+      norm = ((clientY - rect.top) / rect.height) * 2 - 1; // -1..1 along rotated landscape width
+    } else {
+      if (rect.width <= 0) return;
+      norm = ((clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+    }
     this.pointerTargetX = THREE.MathUtils.clamp(norm * (TRACK_HALF_WIDTH * 1.15), -TRACK_HALF_WIDTH, TRACK_HALF_WIDTH);
   }
 
-  public setPointerDown(active: boolean, clientX?: number) {
+  public setPointerDown(active: boolean, clientX?: number, clientY?: number, rotatedLandscape = false) {
     this.audio.unlock();
     this.pointerActive = active;
     this.pointerBoostHold = active;
     if (active && clientX !== undefined) {
-      this.setPointerSteer(clientX);
+      this.setPointerSteer(clientX, clientY, rotatedLandscape);
     }
   }
 
@@ -1021,6 +1028,10 @@ export class SolarDriftEngine {
     window.addEventListener('resize', this.handleResizeBound);
     window.addEventListener('keydown', this.handleKeyDownBound);
     window.addEventListener('keyup', this.handleKeyUpBound);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.container);
+    }
   }
 
   private handleResize() {
@@ -1813,6 +1824,10 @@ export class SolarDriftEngine {
     window.removeEventListener('resize', this.handleResizeBound);
     window.removeEventListener('keydown', this.handleKeyDownBound);
     window.removeEventListener('keyup', this.handleKeyUpBound);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
 
     if (this.scene) {
       this.scene.traverse((obj) => {

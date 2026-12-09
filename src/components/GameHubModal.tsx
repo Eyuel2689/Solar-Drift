@@ -13,7 +13,6 @@ import {
   Target,
   Wrench,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   buildMissionsForDate,
@@ -112,7 +111,6 @@ export function GameHubModal({
 
   const hullCond = getHullCondition(profile.hullIntegrity);
   const needsRepair = profile.hullIntegrity < 100;
-  const instantRepairPack = STORE_CATALOG.find((p) => p.id === 'repair_kit_instant');
 
   return (
     <div
@@ -121,33 +119,33 @@ export function GameHubModal({
       aria-modal="true"
       aria-label="Solar Drift Hub"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12151f] shadow-2xl">
+      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#12151f] shadow-2xl">
         {/* Top Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
-          <div className="flex items-center gap-4">
-            <h2 className="font-display text-xl font-bold tracking-tight text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3.5 py-3 sm:px-5 sm:py-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <h2 className="font-display text-base font-bold tracking-tight text-white sm:text-xl">
               PILOT HUB
             </h2>
-            <div className="h-5 w-px bg-white/12" aria-hidden="true" />
-            <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-amber-300 tabular-nums">
-              <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <div className="h-4 w-px bg-white/12" aria-hidden="true" />
+            <div className="flex items-center gap-1 font-mono text-xs font-bold text-amber-300 tabular-nums sm:text-sm">
+              <Coins className="h-3.5 w-3.5 text-amber-400 sm:h-4 sm:w-4" aria-hidden="true" />
               <span>{profile.credits.toLocaleString()} SC</span>
             </div>
             {profile.hasSolarPass && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-yellow-300">
-                <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Solar Pass</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-yellow-300">
+                <Crown className="h-3 w-3" aria-hidden="true" />
+                <span>VIP</span>
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
             <button
               type="button"
               onClick={onRestorePurchases}
               disabled={restoreBusy}
               title="Restore previous non-consumable purchases from Google Play"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/16 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/16 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 sm:px-3 sm:text-xs"
             >
               <RotateCcw
                 className={`h-3.5 w-3.5 text-amber-300 ${restoreBusy ? 'animate-spin' : ''}`}
@@ -159,24 +157,24 @@ export function GameHubModal({
               type="button"
               onClick={onClose}
               aria-label="Close Pilot Hub"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-slate-200 hover:bg-white/12 hover:text-white cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/12 bg-white/5 text-slate-200 hover:bg-white/12 hover:text-white cursor-pointer sm:h-9 sm:w-9"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Navigation Tabs (Leaderboard removed) */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-white/10 bg-[#0d1018] px-5 py-2">
+        {/* Navigation Tabs (2x2 grid on portrait phone so zero tabs are hidden off-screen) */}
+        <div className="grid grid-cols-2 gap-1.5 border-b border-white/10 bg-[#0d1018] px-3 py-2 sm:flex sm:items-center sm:gap-1 sm:px-5">
           {(
             [
               {
                 id: 'HANGAR',
                 label:
                   hullCond.status === 'CRITICAL'
-                    ? 'Hangar (Repair!)'
+                    ? 'Hangar (!)'
                     : hullCond.status === 'DAMAGED'
-                      ? 'Hangar (Damaged)'
+                      ? 'Hangar (Dmg)'
                       : 'Hangar',
                 icon: Wrench,
               },
@@ -190,7 +188,7 @@ export function GameHubModal({
               },
               {
                 id: 'WHEEL',
-                label: canFreeWheelSpin ? 'Lucky Spin (Free)' : 'Lucky Spin',
+                label: canFreeWheelSpin ? 'Spin (Free)' : 'Lucky Spin',
                 icon: Sparkles,
               },
               { id: 'STORE', label: 'Store & Pass', icon: ShoppingBag },
@@ -203,14 +201,14 @@ export function GameHubModal({
                 key={item.id}
                 type="button"
                 onClick={() => onTabChange(item.id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer sm:justify-start sm:px-3.5 ${
                   active
                     ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white sm:bg-transparent'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{item.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -218,13 +216,13 @@ export function GameHubModal({
 
         {/* Transient status notice */}
         {notice && (
-          <div className="border-b border-amber-400/25 bg-amber-500/12 px-5 py-2 text-xs font-medium text-amber-200">
+          <div className="border-b border-amber-400/25 bg-amber-500/12 px-3.5 py-2 text-xs font-medium text-amber-200 sm:px-5">
             {notice}
           </div>
         )}
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6">
           {/* === HANGAR TAB === */}
           {tab === 'HANGAR' && (
             <div className="space-y-7">
@@ -306,21 +304,6 @@ export function GameHubModal({
                     </div>
                     <p className="mt-1 text-xs text-slate-300">{hullCond.penaltyText}</p>
                   </div>
-                  {instantRepairPack && needsRepair && (
-                    <button
-                      type="button"
-                      disabled={checkoutBusyId === instantRepairPack.id}
-                      onClick={() => onPurchaseProduct(instantRepairPack)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-yellow-300 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
-                    >
-                      <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                      <span>
-                        {checkoutBusyId === instantRepairPack.id
-                          ? 'Opening...'
-                          : `Instant 100% Kit · ${instantRepairPack.priceUsd}`}
-                      </span>
-                    </button>
-                  )}
                 </div>
 
                 {/* Integrity bar */}
@@ -820,12 +803,12 @@ export function GameHubModal({
                 />
               </div>
 
-              {/* Solar Credit Packs & Instant Repair Kit */}
+              {/* Solar Credit Packs */}
               <div className="border-t border-white/10 pt-5">
                 <h3 className="font-display text-sm font-bold text-slate-200">
-                  Solar Credit Packs &amp; Repair Kits
+                  Solar Credit Packs
                 </h3>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {STORE_CATALOG.filter((p) => !p.grantsSolarPass).map((pack) => {
                     const busy = checkoutBusyId === pack.id;
                     return (

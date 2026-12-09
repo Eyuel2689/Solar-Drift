@@ -316,8 +316,8 @@ export function PremiumCatalogPanel({
         )}
       </div>
 
-      {/* Sub-tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      {/* Sub-tabs (wraps cleanly on narrow portrait screens so all categories stay visible) */}
+      <div className="flex flex-wrap items-center gap-1.5 pb-1">
         {tabs.map((item) => {
           const Icon = item.icon;
           const active = category === item.id;
@@ -326,13 +326,13 @@ export function PremiumCatalogPanel({
               key={item.id}
               type="button"
               onClick={() => setCategory(item.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer sm:px-3 sm:text-xs ${
                 active
                   ? 'border-amber-400 bg-amber-400/18 text-amber-200'
                   : 'border-white/10 bg-[#181d2c] text-slate-300 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{item.label}</span>
             </button>
           );

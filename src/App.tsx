@@ -216,6 +216,19 @@ export default function App() {
   const noticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    try {
+      const orient = (typeof screen !== 'undefined' ? screen.orientation : undefined) as
+        | (ScreenOrientation & { lock?: (orientation: string) => Promise<void> })
+        | undefined;
+      if (typeof orient?.lock === 'function') {
+        void Promise.resolve(orient.lock('portrait')).catch(() => {});
+      }
+    } catch {
+      // Ignore unsupported orientation lock in desktop/iframe browsers
+    }
+  }, []);
+
+  useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
 
@@ -1140,11 +1153,10 @@ export default function App() {
   const repairCosts = getEffectiveRepairCosts(profile);
   const isGrounded = profile.hullIntegrity <= HULL_CRITICAL_THRESHOLD;
   const activeModeLock = getModeLockReason(hud.gameMode, profile);
-  const instantRepairPack = STORE_CATALOG.find((p) => p.id === 'repair_kit_instant');
 
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-[#140e12] text-slate-100"
+      className="fixed inset-0 h-full w-full overflow-hidden bg-[#140e12] text-slate-100"
       onPointerMove={(e) => {
         if (!isPlaying || hubTab !== null || activeAd !== null) return;
         if (e.pointerType === 'mouse' || e.buttons > 0) {
@@ -1169,7 +1181,7 @@ export default function App() {
       }}
     >
       {/* Isolated WebGL mount container */}
-      <div ref={mountRef} className="absolute inset-0 h-full w-full" />
+      <div ref={mountRef} className="absolute inset-0 h-full w-full touch-none" />
 
       {/* Impact screen-edge vignette flash */}
       {hud.hitFlash > 0.02 && (
@@ -1204,37 +1216,85 @@ export default function App() {
         </div>
       )}
 
-      {/* === TITLE SCREEN OVERLAY (Unobstructed Center Viewport) === */}
+      {/* === TITLE SCREEN OVERLAY (Portrait-First, Unobstructed Center Viewport) === */}
       {isTitle && !hud.webglError && (
         <>
-          <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-6 p-5 sm:p-9">
-            <div className="pointer-events-auto flex max-w-lg items-start gap-4">
-              <img
-                src="/assets/aistudio/file_00000000536482108fe85c7bf6dd613d_bd27cb43.png"
-                alt="Solar Drift app icon"
-                referrerPolicy="no-referrer"
-                className="hidden h-28 w-20 shrink-0 rounded-lg border border-white/25 object-cover shadow-xl sm:block"
-              />
-              <div>
-                <div className="flex items-center gap-2 text-xs font-medium tracking-wider text-amber-200/90">
-                  <span>Canyon Hover Racer</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {profile.selectedTopography !== 'RED_MESA'
-                      ? activeTopo.label
-                      : biomePreset.label}
-                  </span>
-                </div>
-                <h1 className="mt-1 font-display text-4xl font-bold text-white drop-shadow-[0_3px_16px_rgba(0,0,0,0.65)] text-balance sm:text-6xl">
-                  SOLAR DRIFT
-                </h1>
-                <p className="mt-2 text-sm leading-relaxed text-slate-100/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]">
-                  Carve through sandstone monoliths, explore exotic 3D topographies, maintain your airframe, and upgrade your hovercraft fleet.
-                </p>
+          <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-3 p-3 sm:p-6">
+            {/* Compact Full-Width Top Status Bar (Wallet, Hull Integrity & Restore Purchases) */}
+            <div className="pointer-events-auto mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-xl border border-white/15 bg-[#12151f]/90 px-2.5 py-2 shadow-lg sm:px-3.5">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => setHubTab('STORE')}
+                  className="inline-flex items-center gap-1 font-mono text-xs font-bold text-amber-300 hover:text-amber-200 tabular-nums whitespace-nowrap cursor-pointer sm:gap-1.5 sm:text-sm"
+                  title="Open Solar Store"
+                >
+                  <Coins className="h-3.5 w-3.5 shrink-0 text-amber-400 sm:h-4 sm:w-4" aria-hidden="true" />
+                  <span>{profile.credits.toLocaleString()} SC</span>
+                </button>
+                <div className="h-4 w-px shrink-0 bg-white/15" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setHubTab('HANGAR')}
+                  title={hullCond.penaltyText}
+                  className={`inline-flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer sm:gap-1.5 sm:text-xs ${hullCond.textClass}`}
+                >
+                  {hullCond.status === 'CRITICAL' ? (
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : hullCond.status === 'DAMAGED' ? (
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{profile.hullIntegrity}%</span>
+                  <span className="hidden sm:inline">Hull</span>
+                </button>
+              </div>
 
-                {/* Compact Game Mode Segmented Selector w/ Tiered Access Gates */}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-white/15 bg-[#12151f]/88 p-1 shadow-lg">
+              <button
+                type="button"
+                onClick={handleRestorePurchases}
+                disabled={restoreBusy}
+                title="Restore previous purchases from Google Play"
+                className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/8 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/15 hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
+              >
+                <RotateCcw
+                  className={`h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5 ${restoreBusy ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{restoreBusy ? 'Restoring...' : 'Restore Purchases'}</span>
+              </button>
+            </div>
+
+            {hubNotice && hubTab === null && (
+              <div className="pointer-events-auto mx-auto w-full max-w-md rounded-lg border border-amber-400/35 bg-[#12151f]/95 px-3 py-1.5 text-center text-[11px] font-medium text-amber-200 shadow-lg">
+                {hubNotice}
+              </div>
+            )}
+
+            {/* Title & 2x2 Game Mode Selector */}
+            <div className="pointer-events-auto mx-auto flex w-full max-w-4xl flex-col items-center text-center sm:items-start sm:text-left">
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-medium tracking-wider text-amber-200/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] sm:justify-start sm:text-xs">
+                <span>Canyon Hover Racer</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {profile.selectedTopography !== 'RED_MESA'
+                    ? activeTopo.label
+                    : biomePreset.label}
+                </span>
+              </div>
+
+              <h1 className="mt-0.5 font-display text-3xl font-bold leading-none text-white drop-shadow-[0_3px_16px_rgba(0,0,0,0.75)] sm:text-5xl">
+                SOLAR DRIFT
+              </h1>
+
+              <p className="mt-1.5 hidden max-w-md text-xs leading-relaxed text-slate-100/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] sm:block sm:text-sm">
+                Carve through sandstone monoliths, explore exotic 3D topographies, maintain your airframe, and upgrade your hovercraft fleet.
+              </p>
+
+              {/* All 4 Game Modes visible in 2x2 grid on narrow phones (zero horizontal hiding) */}
+              <div className="mt-2.5 w-full max-w-md sm:mt-3.5 sm:max-w-none">
+                <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-[#12151f]/88 p-1 shadow-lg sm:inline-flex sm:items-center">
                   {GAME_MODE_ORDER.map((modeId) => {
                     const spec = GAME_MODE_SPECS[modeId];
                     const active = hud.gameMode === modeId;
@@ -1245,7 +1305,7 @@ export default function App() {
                         type="button"
                         onClick={() => engineRef.current?.setGameMode(modeId)}
                         title={locked ? spec.requirementLabel : spec.description}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer sm:px-2.5 sm:text-xs ${
                           active
                             ? locked
                               ? 'bg-slate-700 text-amber-200'
@@ -1256,10 +1316,10 @@ export default function App() {
                         }`}
                       >
                         {locked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
-                        <span>{spec.shortLabel}</span>
+                        <span className="truncate">{spec.shortLabel}</span>
                         {modeId !== 'ENDLESS' && (
                           <span
-                            className={`font-mono text-[10px] ${
+                            className={`font-mono text-[10px] shrink-0 ${
                               active && !locked ? 'text-slate-900' : 'text-amber-300'
                             }`}
                           >
@@ -1269,260 +1329,203 @@ export default function App() {
                       </button>
                     );
                   })}
-                  </div>
-                  <span className="font-mono text-[11px] font-bold text-amber-300/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] whitespace-nowrap">
-                    PWR {hud.powerRating} · {hud.creditMult}× SC
-                  </span>
                 </div>
 
-                {activeModeLock && (
-                  <p className="mt-2 max-w-md text-xs font-medium text-amber-200 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-                    {activeModeLock}
-                  </p>
-                )}
-
-                <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => attemptLaunchRun(false)}
-                    className={`inline-flex items-center gap-2.5 rounded-lg px-6 py-3 text-sm font-bold shadow-lg transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap shrink-0 cursor-pointer ${
-                      isGrounded
-                        ? 'bg-rose-500 text-white hover:bg-rose-400'
-                        : activeModeLock
-                          ? 'bg-slate-700 text-amber-200 hover:bg-slate-600'
-                          : hudTheme.ctaClass
-                    }`}
-                  >
-                    {isGrounded ? (
-                      <>
-                        <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                        <span>Repair to Fly</span>
-                      </>
-                    ) : activeModeLock ? (
-                      <>
-                        <Lock className="h-4 w-4" aria-hidden="true" />
-                        <span>Upgrade to Unlock</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-4 w-4 fill-slate-950" aria-hidden="true" />
-                        <span>Start Run</span>
-                      </>
-                    )}
-                  </button>
-
-                  {!isGrounded && !activeModeLock && (
-                    <button
-                      type="button"
-                      onClick={handleStartOverdrive}
-                      title="Watch a rewarded ad to launch with 9s full Nitro & invulnerability"
-                      className="inline-flex items-center gap-2 rounded-lg border border-teal-400/50 bg-[#12151f]/90 px-4 py-3 text-xs font-bold text-teal-200 shadow-lg transition-colors hover:bg-teal-500/20 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
-                      <span>Overdrive (Ad)</span>
-                    </button>
-                  )}
-
+                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px] font-bold text-amber-300/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] sm:justify-start">
+                  <span>PWR {hud.powerRating} · {hud.creditMult}× SC</span>
                   {profile.bestScore > 0 && (
-                    <div className="pl-1 text-xs text-slate-100/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                      <span className="text-slate-300">Best</span>{' '}
-                      <span className="font-mono text-base font-bold text-amber-300 tabular-nums">
-                        {profile.bestScore.toLocaleString()}
-                      </span>
-                    </div>
+                    <span className="text-slate-100 tabular-nums">
+                      Best <strong className="text-amber-300">{profile.bestScore.toLocaleString()}</strong>
+                    </span>
                   )}
                 </div>
               </div>
-            </div>
 
-            {/* Clean Top-Right Wallet, Hull Integrity & Restore Purchases Strip */}
-            <div className="pointer-events-auto flex flex-col items-end gap-2">
-              <div className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#12151f]/88 px-3.5 py-2 shadow-lg">
-                <button
-                  type="button"
-                  onClick={() => setHubTab('STORE')}
-                  className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-amber-300 hover:text-amber-200 tabular-nums whitespace-nowrap cursor-pointer"
-                  title="Open Solar Store"
-                >
-                  <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                  <span>{profile.credits.toLocaleString()} SC</span>
-                </button>
-                <div className="h-4 w-px bg-white/15" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={() => setHubTab('HANGAR')}
-                  title={hullCond.penaltyText}
-                  className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap shrink-0 cursor-pointer ${hullCond.textClass}`}
-                >
-                  {hullCond.status === 'CRITICAL' ? (
-                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : hullCond.status === 'DAMAGED' ? (
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>Hull {profile.hullIntegrity}%</span>
-                </button>
-                <div className="h-4 w-px bg-white/15" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={handleRestorePurchases}
-                  disabled={restoreBusy}
-                  title="Restore previous purchases from Google Play"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw
-                    className={`h-3.5 w-3.5 text-amber-300 ${restoreBusy ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>{restoreBusy ? 'Restoring...' : 'Restore Purchases'}</span>
-                </button>
-              </div>
-
-              {hubNotice && hubTab === null && (
-                <div className="max-w-xs rounded-lg border border-amber-400/35 bg-[#12151f]/95 px-3 py-1.5 text-right text-[11px] font-medium text-amber-200 shadow-lg">
-                  {hubNotice}
-                </div>
+              {activeModeLock && (
+                <p className="mt-1.5 max-w-md rounded-lg border border-amber-400/30 bg-[#12151f]/85 px-2.5 py-1 text-[11px] font-medium text-amber-200">
+                  {activeModeLock}
+                </p>
               )}
-
-              <div className="hidden text-right font-mono text-[11px] text-slate-100/80 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] md:block">
-                A/D · Arrows · Mouse to Steer · Hold Space/Click for Nitro
-              </div>
             </div>
           </header>
 
-          {/* Unified Collapsible Bottom Control Dock (Zero Backdrop-Blur) */}
-          <div className="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex flex-col items-center px-3">
+          {/* Thumb-Friendly Bottom Launch Actions & Multi-Row Collapsible Dock */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
+            {/* Primary Launch CTA Row */}
+            <div className="pointer-events-auto flex w-full max-w-md items-center gap-2">
+              <button
+                type="button"
+                onClick={() => attemptLaunchRun(false)}
+                className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold shadow-xl transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap cursor-pointer ${
+                  isGrounded
+                    ? 'bg-rose-500 text-white hover:bg-rose-400'
+                    : activeModeLock
+                      ? 'bg-slate-700 text-amber-200 hover:bg-slate-600'
+                      : hudTheme.ctaClass
+                }`}
+              >
+                {isGrounded ? (
+                  <>
+                    <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Repair to Fly</span>
+                  </>
+                ) : activeModeLock ? (
+                  <>
+                    <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Upgrade to Unlock</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 shrink-0 fill-slate-950" aria-hidden="true" />
+                    <span>Start Run</span>
+                  </>
+                )}
+              </button>
+
+              {!isGrounded && !activeModeLock && (
+                <button
+                  type="button"
+                  onClick={handleStartOverdrive}
+                  title="Watch a rewarded ad to launch with 9s full Nitro & invulnerability"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-400/50 bg-[#12151f]/92 px-3 py-3 text-xs font-bold text-teal-200 shadow-xl transition-colors hover:bg-teal-500/20 hover:text-white whitespace-nowrap shrink-0 cursor-pointer sm:px-4"
+                >
+                  <Zap className="h-3.5 w-3.5 shrink-0 fill-teal-300 text-teal-300" aria-hidden="true" />
+                  <span>Overdrive</span>
+                </button>
+              )}
+            </div>
+
+            {/* Toggle Dock Handle */}
             <button
               type="button"
               onClick={() => setDockOpen((prev) => !prev)}
-              className="pointer-events-auto mb-1.5 inline-flex items-center gap-1.5 rounded-t-lg rounded-b-md border border-white/15 bg-[#12151f]/90 px-3.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-[#1a1f2e] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap cursor-pointer"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#12151f]/92 px-3 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:bg-[#1a1f2e] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 whitespace-nowrap cursor-pointer"
             >
               {dockOpen ? (
                 <>
                   <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Hide Dock</span>
+                  <span>Hide Menu</span>
                 </>
               ) : (
                 <>
                   <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Open Dock</span>
+                  <span>Open Menu</span>
                 </>
               )}
             </button>
 
+            {/* Portrait-Organized Multi-Row Control Dock (Every button visible, zero horizontal cutoff) */}
             <div
-              className={`pointer-events-auto w-full max-w-[920px] overflow-x-auto rounded-xl border border-white/15 bg-[#12151f]/92 px-4 py-2.5 shadow-2xl transition-all duration-200 ${
+              className={`pointer-events-auto w-full max-w-[920px] rounded-xl border border-white/15 bg-[#12151f]/94 shadow-2xl transition-all duration-200 ${
                 dockOpen
-                  ? 'translate-y-0 opacity-100'
-                  : 'pointer-events-none h-0 translate-y-6 overflow-hidden border-0 py-0 opacity-0'
+                  ? 'translate-y-0 px-2.5 py-2.5 opacity-100 sm:px-4'
+                  : 'pointer-events-none h-0 translate-y-4 overflow-hidden border-0 p-0 opacity-0'
               }`}
             >
-              <div className="flex min-w-max items-center justify-between gap-5">
-                {/* Hub Actions: Hangar, Missions, Leaderboard, Store */}
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                {/* Row 1: 4 Equal Hub Buttons */}
+                <div className="grid grid-cols-4 gap-1.5 sm:flex sm:items-center">
                   <button
                     type="button"
                     onClick={() => setHubTab('HANGAR')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/18 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex flex-col items-center justify-center gap-0.5 rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/18 cursor-pointer sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs"
                   >
-                    <Wrench className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    <span>Hangar</span>
+                    <Wrench className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                    <span className="truncate">Hangar</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setHubTab('MISSIONS')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/18 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex flex-col items-center justify-center gap-0.5 rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/18 cursor-pointer sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs"
                   >
-                    <Target className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
-                    <span>
-                      {claimableCount > 0 ? `Missions (${claimableCount})` : 'Missions'}
+                    <Target className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
+                    <span className="truncate">
+                      {claimableCount > 0 ? `Tasks (${claimableCount})` : 'Missions'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setHubTab('WHEEL')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/18 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex flex-col items-center justify-center gap-0.5 rounded-lg bg-white/10 px-1.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-white/18 cursor-pointer sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    <span>{canFreeWheelSpin ? 'Spin (1)' : 'Spin'}</span>
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                    <span className="truncate">{canFreeWheelSpin ? 'Spin (1)' : 'Spin'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setHubTab('STORE')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-yellow-400/18 px-3 py-1.5 text-xs font-semibold text-yellow-200 ring-1 ring-yellow-400/40 transition-colors hover:bg-yellow-400/28 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex flex-col items-center justify-center gap-0.5 rounded-lg bg-yellow-400/18 px-1.5 py-1.5 text-[11px] font-semibold text-yellow-200 ring-1 ring-yellow-400/40 transition-colors hover:bg-yellow-400/28 cursor-pointer sm:flex-row sm:gap-1.5 sm:px-3 sm:text-xs"
                   >
-                    <ShoppingBag className="h-3.5 w-3.5 text-yellow-300" aria-hidden="true" />
-                    <span>{profile.hasSolarPass ? 'Store' : 'Solar Pass'}</span>
+                    <ShoppingBag className="h-3.5 w-3.5 shrink-0 text-yellow-300" aria-hidden="true" />
+                    <span className="truncate">{profile.hasSolarPass ? 'Store' : 'VIP Store'}</span>
                   </button>
                 </div>
 
-                <div className="h-5 w-px shrink-0 bg-white/12" aria-hidden="true" />
+                <div className="hidden h-5 w-px shrink-0 bg-white/12 sm:block" aria-hidden="true" />
 
-                {/* Atmosphere Biome Selector */}
-                <div className="flex items-center gap-1">
-                  {BIOME_ORDER.map((id) => {
-                    const preset = BIOME_PRESETS[id];
-                    const active = hud.biome === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => selectBiome(id)}
-                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-white/15 text-white ring-1 ring-amber-400'
-                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className="h-2.5 w-2.5 rounded-xs"
-                          style={{ backgroundColor: preset.swatch }}
-                          aria-hidden="true"
-                        />
-                        <span>{preset.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* Row 2 on Mobile: Atmosphere Biomes + Camera & Audio */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-2 sm:flex-nowrap sm:gap-3 sm:border-t-0 sm:pt-0">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {BIOME_ORDER.map((id) => {
+                      const preset = BIOME_PRESETS[id];
+                      const active = hud.biome === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => selectBiome(id)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer sm:px-2.5 sm:py-1.5 sm:text-xs ${
+                            active
+                              ? 'bg-white/15 text-white ring-1 ring-amber-400'
+                              : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-xs"
+                            style={{ backgroundColor: preset.swatch }}
+                            aria-hidden="true"
+                          />
+                          <span>{preset.label.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                <div className="h-5 w-px shrink-0 bg-white/12" aria-hidden="true" />
-
-                {/* Camera & Audio */}
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      selectCamera(hud.cameraMode === 'CHASE' ? 'LOW_WING' : 'CHASE')
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
-                    title="Switch camera angle (C)"
-                  >
-                    <Camera className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    <span>{hud.cameraMode === 'CHASE' ? 'Chase' : 'Low Wing'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleSfx}
-                    aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
-                  >
-                    {sfxMuted ? (
-                      <VolumeX className="h-4 w-4 text-slate-500" />
-                    ) : (
-                      <Volume2 className="h-4 w-4 text-amber-300" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleMusic}
-                    aria-label={musicMuted ? 'Unmute synth groove' : 'Mute synth groove'}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
-                  >
-                    <Music
-                      className={`h-4 w-4 ${musicMuted ? 'text-slate-500' : 'text-teal-300'}`}
-                    />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectCamera(hud.cameraMode === 'CHASE' ? 'LOW_WING' : 'CHASE')
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/12 whitespace-nowrap cursor-pointer sm:border-0 sm:bg-transparent sm:px-2.5 sm:py-1.5 sm:text-xs"
+                      title="Switch camera angle (C)"
+                    >
+                      <Camera className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                      <span>{hud.cameraMode === 'CHASE' ? 'Chase' : 'Wing'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleSfx}
+                      aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 cursor-pointer sm:h-8 sm:w-8"
+                    >
+                      {sfxMuted ? (
+                        <VolumeX className="h-4 w-4 text-slate-500" />
+                      ) : (
+                        <Volume2 className="h-4 w-4 text-amber-300" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleMusic}
+                      aria-label={musicMuted ? 'Unmute synth groove' : 'Mute synth groove'}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 cursor-pointer sm:h-8 sm:w-8"
+                    >
+                      <Music
+                        className={`h-4 w-4 ${musicMuted ? 'text-slate-500' : 'text-teal-300'}`}
+                      />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1530,127 +1533,132 @@ export default function App() {
         </>
       )}
 
-      {/* === ACTIVE PLAYING HUD === */}
+      {/* === ACTIVE PLAYING HUD (Non-Overlapping Portrait Layout) === */}
       {isPlaying && (
         <>
-          <div className="pointer-events-none absolute top-4 left-4 z-20 sm:top-6 sm:left-7">
-            <div className="flex items-baseline gap-3">
-              <div
-                className={`font-mono text-3xl font-bold tracking-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] tabular-nums sm:text-4xl ${hudTheme.scoreClass}`}
-              >
-                {hud.score.toLocaleString()}
-              </div>
-              {hud.combo > 1 && (
-                <div className="flex flex-col">
-                  <span
-                    className={`font-display text-lg font-bold drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] tabular-nums ${hudTheme.comboClass}`}
-                  >
-                    {hud.combo}x
-                  </span>
-                  <div className="h-1 w-12 overflow-hidden bg-black/50">
-                    <div
-                      className={`h-full transition-[width] duration-75 ${hudTheme.nitroBoostClass}`}
-                      style={{ width: `${Math.round(hud.comboTimer * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="mt-1 flex items-center gap-2 text-xs font-medium text-slate-100/90 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] tabular-nums">
-              <span>{hud.distance.toLocaleString()} m</span>
-              <span aria-hidden="true">·</span>
-              <span>Sector {hud.sector}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono font-bold text-amber-300">
-                +{hud.creditsEarnedRun} SC{profile.hasSolarPass ? ' (2×)' : ''}
-              </span>
-            </div>
-            {hud.overdriveTimer > 0 && (
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-teal-300/60 bg-[#0c1b22]/90 px-2.5 py-1 font-mono text-xs font-bold text-teal-200 tabular-nums">
-                <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
-                <span>OVERDRIVE {hud.overdriveTimer.toFixed(1)}s</span>
-              </div>
-            )}
-          </div>
-
-          {hud.gameMode === 'SOLAR_RUSH' && (
-            <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 sm:top-6">
-              <div
-                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 font-mono text-lg font-bold shadow-lg tabular-nums ${
-                  hud.timeRemaining <= 15
-                    ? 'border-rose-400/70 bg-[#2a0e18]/92 text-rose-300'
-                    : 'border-white/20 bg-[#12151f]/88 text-white'
-                }`}
-              >
-                <Clock
-                  className={`h-4 w-4 ${
-                    hud.timeRemaining <= 15 ? 'text-rose-400' : 'text-amber-300'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{formatCountdown(hud.timeRemaining)}</span>
-              </div>
-            </div>
-          )}
-
-          <div className="absolute top-4 right-4 z-20 flex items-start gap-4 sm:top-6 sm:right-7">
-            <div className="pointer-events-none flex flex-col items-end">
-              <div className="flex items-center gap-2">
-                <Shield className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-1.5 px-3 pt-3 sm:px-6 sm:pt-5">
+            {/* Row 1: Score + Combo (left) | Camera + Pause buttons (right) */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-baseline gap-2">
                 <div
-                  className="flex items-center gap-1"
+                  className={`font-mono text-2xl font-bold leading-none tracking-tight drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] tabular-nums sm:text-4xl ${hudTheme.scoreClass}`}
+                >
+                  {hud.score.toLocaleString()}
+                </div>
+                {hud.combo > 1 && (
+                  <div className="flex flex-col">
+                    <span
+                      className={`font-display text-sm font-bold leading-none drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)] tabular-nums sm:text-lg ${hudTheme.comboClass}`}
+                    >
+                      {hud.combo}x
+                    </span>
+                    <div className="mt-0.5 h-1 w-10 overflow-hidden bg-black/50 sm:w-12">
+                      <div
+                        className={`h-full transition-[width] duration-75 ${hudTheme.nitroBoostClass}`}
+                        style={{ width: `${Math.round(hud.comboTimer * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    selectCamera(hud.cameraMode === 'CHASE' ? 'LOW_WING' : 'CHASE')
+                  }
+                  aria-label="Toggle camera angle"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-[#12151f]/82 text-slate-100 transition-colors hover:bg-[#1e2436] cursor-pointer sm:h-10 sm:w-10"
+                  title="Camera (C)"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.togglePause()}
+                  aria-label="Pause game"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-[#12151f]/82 text-slate-100 transition-colors hover:bg-[#1e2436] cursor-pointer sm:h-10 sm:w-10"
+                  title="Pause (P)"
+                >
+                  <Pause className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Row 2: Distance / Sector / +SC (left) | Shields + Speed (right) */}
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] font-medium text-slate-100/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] tabular-nums sm:text-xs">
+              <div className="flex items-center gap-1.5">
+                <span>{hud.distance.toLocaleString()}m</span>
+                <span aria-hidden="true">·</span>
+                <span>S{hud.sector}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono font-bold text-amber-300">
+                  +{hud.creditsEarnedRun} SC{profile.hasSolarPass ? ' 2×' : ''}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div
+                  className="flex items-center gap-0.5"
                   aria-label={`Shields: ${hud.shields} of ${hud.maxShields}`}
                 >
+                  <Shield className="mr-0.5 h-3 w-3 shrink-0 text-emerald-300 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                   {Array.from({ length: hud.maxShields }).map((_, i) => (
                     <span
                       key={i}
-                      className={`h-2.5 w-5 rounded-xs border border-black/30 transition-colors sm:w-6 ${
+                      className={`h-2 w-2.5 rounded-xs border border-black/30 transition-colors sm:h-2.5 sm:w-5 ${
                         i < hud.shields ? hudTheme.shieldActiveClass : 'bg-slate-800/75'
                       }`}
                     />
                   ))}
+                  <span className="ml-1 font-mono text-[10px] font-bold text-white sm:text-xs">
+                    {hud.shields}/{hud.maxShields}
+                  </span>
                 </div>
-                <span className="font-mono text-xs font-bold text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] tabular-nums">
-                  {hud.shields}/{hud.maxShields}
+                <span className="font-mono text-xs font-bold text-white sm:text-sm">
+                  {hud.speedKmh} <span className="text-[10px] font-medium text-slate-200/80">km/h</span>
                 </span>
-              </div>
-              <div className="mt-1.5 font-mono text-lg font-bold text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] tabular-nums">
-                {hud.speedKmh}{' '}
-                <span className="text-xs font-medium text-slate-200/80">km/h</span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  selectCamera(hud.cameraMode === 'CHASE' ? 'LOW_WING' : 'CHASE')
-                }
-                aria-label="Toggle camera angle"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#12151f]/80 text-slate-100 transition-colors hover:bg-[#1e2436] cursor-pointer"
-                title="Camera (C)"
-              >
-                <Camera className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => engineRef.current?.togglePause()}
-                aria-label="Pause game"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#12151f]/80 text-slate-100 transition-colors hover:bg-[#1e2436] cursor-pointer"
-                title="Pause (P)"
-              >
-                <Pause className="h-4 w-4" />
-              </button>
-            </div>
+            {/* Centered Solar Rush Timer & Overdrive Pill (never overlaps score or shields) */}
+            {(hud.gameMode === 'SOLAR_RUSH' || hud.overdriveTimer > 0) && (
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                {hud.gameMode === 'SOLAR_RUSH' && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-mono text-sm font-bold shadow-lg tabular-nums sm:text-base ${
+                      hud.timeRemaining <= 15
+                        ? 'border-rose-400/70 bg-[#2a0e18]/92 text-rose-300'
+                        : 'border-white/20 bg-[#12151f]/88 text-white'
+                    }`}
+                  >
+                    <Clock
+                      className={`h-3.5 w-3.5 ${
+                        hud.timeRemaining <= 15 ? 'text-rose-400' : 'text-amber-300'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{formatCountdown(hud.timeRemaining)}</span>
+                  </div>
+                )}
+                {hud.overdriveTimer > 0 && (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-teal-300/60 bg-[#0c1b22]/90 px-2.5 py-1 font-mono text-[11px] font-bold text-teal-200 tabular-nums sm:text-xs">
+                    <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
+                    <span>OVERDRIVE {hud.overdriveTimer.toFixed(1)}s</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {callout && (
             <div
               key={callout.id}
-              className="pointer-events-none absolute top-[18%] left-1/2 z-20 -translate-x-1/2 text-center animate-callout"
+              className="pointer-events-none absolute top-[22%] left-1/2 z-20 -translate-x-1/2 text-center animate-callout"
             >
               <div
-                className={`font-display text-lg font-bold tracking-wider drop-shadow-[0_3px_12px_rgba(0,0,0,0.9)] sm:text-2xl ${
+                className={`font-display text-lg font-bold tracking-wider whitespace-nowrap drop-shadow-[0_3px_12px_rgba(0,0,0,0.9)] sm:text-2xl ${
                   TONE_CLASSES[callout.tone]
                 }`}
               >
@@ -1662,8 +1670,9 @@ export default function App() {
             </div>
           )}
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex flex-col items-center px-4">
-            <div className="w-full max-w-[280px] sm:max-w-[340px]">
+          {/* Side-by-Side Bottom Nitro Bar & Touch Boost Button (zero overlap on thin phones) */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex items-end justify-center gap-3 px-3 sm:px-6">
+            <div className="min-w-0 flex-1 max-w-[340px]">
               <div className="mb-1 flex items-center justify-between text-[11px] font-semibold tracking-wider drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
                 <span className={hud.isBoosting ? 'text-amber-300' : 'text-slate-100/90'}>
                   {hud.isBoosting ? 'NITRO ACTIVE' : 'NITRO'}
@@ -1682,25 +1691,25 @@ export default function App() {
                 Steer: Mouse / A·D / Arrows · Hold Space or Click for Nitro
               </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              engineRef.current?.setTouchBoost(true);
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              engineRef.current?.setTouchBoost(false);
-            }}
-            onPointerLeave={() => engineRef.current?.setTouchBoost(false)}
-            onPointerCancel={() => engineRef.current?.setTouchBoost(false)}
-            className="fixed right-4 bottom-5 z-30 inline-flex h-14 w-14 items-center justify-center rounded-xl border border-amber-300/60 bg-amber-500/90 text-slate-950 shadow-lg active:scale-95 sm:hidden"
-            aria-label="Hold for Nitro boost"
-          >
-            <Flame className="h-6 w-6 fill-slate-950" />
-          </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                engineRef.current?.setTouchBoost(true);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                engineRef.current?.setTouchBoost(false);
+              }}
+              onPointerLeave={() => engineRef.current?.setTouchBoost(false)}
+              onPointerCancel={() => engineRef.current?.setTouchBoost(false)}
+              className="pointer-events-auto inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-amber-300/60 bg-amber-500/92 text-slate-950 shadow-lg active:scale-95 sm:hidden"
+              aria-label="Hold for Nitro boost"
+            >
+              <Flame className="h-6 w-6 fill-slate-950" />
+            </button>
+          </div>
         </>
       )}
 
@@ -1769,9 +1778,9 @@ export default function App() {
 
       {/* === GAME OVER & SECOND-CHANCE REVIVE OVERLAY === */}
       {isGameOver && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/66 p-4">
-          <div className="w-full max-w-md rounded-xl border border-white/15 bg-[#12151f]/96 p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/68 p-3 sm:p-4">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-xl border border-white/15 bg-[#12151f]/96 p-4 shadow-2xl sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-xs font-semibold text-rose-400">
                 {hud.endReason === 'TIME' ? 'Solar Rush Complete' : 'Shields Depleted'} ·{' '}
                 {modeSpec.shortLabel}
@@ -1780,7 +1789,7 @@ export default function App() {
                 <Coins className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />+
                 {displayedRunCredits.toLocaleString()} SC
                 {runDoubled
-                  ? ` (${RUN_AD_MULTIPLIER}× Banked)`
+                  ? ` (${RUN_AD_MULTIPLIER}×)`
                   : modePayoutMult > 1
                     ? ` (${modePayoutMult}×)`
                     : profile.hasSolarPass
@@ -1788,41 +1797,41 @@ export default function App() {
                       : ''}
               </span>
             </div>
-            <h2 className="mt-1 font-display text-3xl font-bold text-white">
+            <h2 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
               {hud.endReason === 'TIME' ? 'Time Up' : 'Run Complete'}
             </h2>
 
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3.5 border-y border-white/10 py-4">
+            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 border-y border-white/10 py-3 sm:mt-4 sm:gap-x-4 sm:py-4">
               <div>
-                <dt className="text-xs text-slate-400">Final Score</dt>
-                <dd className="mt-0.5 font-mono text-2xl font-bold text-amber-300 tabular-nums">
+                <dt className="text-[11px] text-slate-400 sm:text-xs">Final Score</dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold text-amber-300 tabular-nums sm:text-2xl">
                   {hud.score.toLocaleString()}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-400">Best Score</dt>
-                <dd className="mt-0.5 font-mono text-2xl font-bold text-white tabular-nums">
+                <dt className="text-[11px] text-slate-400 sm:text-xs">Best Score</dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold text-white tabular-nums sm:text-2xl">
                   {Math.max(hud.highScore, profile.bestScore).toLocaleString()}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-400">Distance · Top Speed</dt>
-                <dd className="mt-0.5 font-mono text-sm font-semibold text-slate-100 tabular-nums">
+                <dt className="text-[11px] text-slate-400 sm:text-xs">Distance · Top Speed</dt>
+                <dd className="mt-0.5 font-mono text-xs font-semibold text-slate-100 tabular-nums sm:text-sm">
                   {hud.distance.toLocaleString()} m · {hud.peakSpeedKmh} km/h
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-400">Rings · Near Misses</dt>
-                <dd className="mt-0.5 font-mono text-sm font-semibold text-teal-300 tabular-nums">
+                <dt className="text-[11px] text-slate-400 sm:text-xs">Rings · Near Misses</dt>
+                <dd className="mt-0.5 font-mono text-xs font-semibold text-teal-300 tabular-nums sm:text-sm">
                   {hud.ringsPassed} · {hud.nearMisses} ({hud.maxCombo}x)
                 </dd>
               </div>
             </dl>
 
             {/* Hull Wear Alert */}
-            <div className="mt-3 flex items-center justify-between rounded-lg border border-white/10 bg-[#0d1018] px-3 py-2 text-xs">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-1 rounded-lg border border-white/10 bg-[#0d1018] px-3 py-2 text-xs">
               <span className="text-slate-300">
-                Hull Integrity:{' '}
+                Hull:{' '}
                 <strong className={`font-mono ${hullCond.textClass}`}>
                   {profile.hullIntegrity}% ({hullCond.label})
                 </strong>
@@ -1834,29 +1843,29 @@ export default function App() {
               )}
             </div>
 
-            {/* Emergency Revive CTA (Free VIP/Mythic Reboots first, then SC OR Watch 2 Rewarded Ads) */}
+            {/* Emergency Revive CTA (Stacks cleanly on narrow portrait screens) */}
             {(hud.freeRevivesRemaining > 0 || !hud.reviveUsedThisRun) && !runDoubled && (
               <div className="mt-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
                   <span className="font-semibold text-emerald-200">
                     {hud.endReason === 'TIME'
-                      ? 'Time Extension Reboot (+25s)'
-                      : `Emergency Shield Reboot (+${Math.min(hud.maxShields, Math.max(2, Math.ceil(hud.maxShields * 0.5)))} Shields)`}
+                      ? 'Time Extension (+25s)'
+                      : `Shield Reboot (+${Math.min(hud.maxShields, Math.max(2, Math.ceil(hud.maxShields * 0.5)))} Shields)`}
                   </span>
                   <span className="text-[11px] text-slate-300">
                     {hud.freeRevivesRemaining > 0
                       ? `${hud.freeRevivesRemaining} free left`
-                      : 'Clears nearby hazards'}
+                      : 'Clears hazards'}
                   </span>
                 </div>
-                <div className="mt-2.5 flex items-center gap-2">
+                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
                   <button
                     type="button"
                     disabled={hud.freeRevivesRemaining <= 0 && profile.credits < REVIVE_COST_CREDITS}
                     onClick={handleReviveWithPassOrCredits}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300 cursor-pointer whitespace-nowrap disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
                   >
-                    <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                    <Zap className="h-3.5 w-3.5 fill-current shrink-0" aria-hidden="true" />
                     <span>
                       {hud.freeRevivesRemaining > 0
                         ? `Free Reboot (${hud.freeRevivesRemaining} Left)`
@@ -1867,7 +1876,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleReviveWithAd}
-                      className="rounded-lg border border-teal-400/40 bg-teal-500/15 px-3 py-2 text-xs font-semibold text-teal-200 hover:bg-teal-500/25 cursor-pointer whitespace-nowrap shrink-0"
+                      className="rounded-lg border border-teal-400/40 bg-teal-500/15 px-3 py-2 text-center text-xs font-semibold text-teal-200 hover:bg-teal-500/25 cursor-pointer whitespace-nowrap"
                     >
                       Watch {REVIVE_AD_COUNT} Ads ({reviveAdsWatched}/{REVIVE_AD_COUNT})
                     </button>
@@ -1881,42 +1890,45 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleDoubleRunCredits}
-                className="mt-3 flex w-full items-center justify-between rounded-xl border border-amber-400/40 bg-amber-400/12 px-3.5 py-2.5 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-400/20 cursor-pointer"
+                className="mt-3 flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/12 px-3 py-2.5 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-400/20 cursor-pointer"
               >
-                <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <Coins className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                  <span>Triple Run Payout ({RUN_AD_MULTIPLIER}× · Watch Ad)</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Coins className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+                  <span className="truncate">Triple Payout ({RUN_AD_MULTIPLIER}× Ad)</span>
                 </span>
-                <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap shrink-0">
                   +{(projectedRunCredits * RUN_AD_MULTIPLIER).toLocaleString()} SC
                 </span>
               </button>
             )}
 
-            <div className="mt-4 flex items-center gap-2.5">
+            {/* Responsive Action Buttons: Full-width Play Again + 2-column Hangar/Menu on mobile */}
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
               <button
                 type="button"
                 onClick={handleFinishAndRestart}
-                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-300 cursor-pointer whitespace-nowrap sm:flex-1"
               >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Play Again</span>
               </button>
-              <button
-                type="button"
-                onClick={() => handleFinishToMenu('HANGAR')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-3.5 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/15 cursor-pointer whitespace-nowrap"
-              >
-                <Wrench className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                <span>Hangar</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFinishToMenu()}
-                className="rounded-lg border border-white/12 bg-white/5 px-3.5 py-3 text-sm font-medium text-slate-300 transition-colors hover:bg-white/12 hover:text-white cursor-pointer whitespace-nowrap"
-              >
-                Menu
-              </button>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleFinishToMenu('HANGAR')}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-3 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/15 cursor-pointer whitespace-nowrap sm:py-3 sm:text-sm"
+                >
+                  <Wrench className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <span>Hangar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleFinishToMenu()}
+                  className="inline-flex items-center justify-center rounded-lg border border-white/12 bg-white/5 px-3 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/12 hover:text-white cursor-pointer whitespace-nowrap sm:py-3 sm:text-sm"
+                >
+                  Menu
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1925,14 +1937,14 @@ export default function App() {
       {/* === GROUNDED / CRITICAL HULL REPAIR PROMPT === */}
       {groundedPromptOpen && hubTab === null && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Aircraft Grounded — Repair Required"
         >
-          <div className="w-full max-w-md rounded-2xl border border-rose-500/55 bg-[#141520] p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-rose-500/55 bg-[#141520] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-400">
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Critical Hull · {profile.hullIntegrity}%</span>
             </div>
             <h2 className="mt-1 font-display text-2xl font-bold text-white">
@@ -1943,10 +1955,10 @@ export default function App() {
               <span className="font-mono font-bold text-white">
                 {HULL_CRITICAL_THRESHOLD + 1}%
               </span>
-              . Complete a repair using Solar Credits, rewarded ads, or an instant overhaul kit to launch again.
+              . Complete a repair using Solar Credits or rewarded ads to launch again.
             </p>
 
-            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-900 border border-white/10">
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full border border-white/10 bg-slate-900">
               <div
                 className="h-full bg-rose-500 transition-[width] duration-300"
                 style={{ width: `${profile.hullIntegrity}%` }}
@@ -1957,28 +1969,28 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => handleWatchRepairAd('PARTIAL')}
-                className="flex w-full items-center justify-between rounded-xl border border-teal-400/50 bg-teal-400/18 px-4 py-3 text-xs font-bold text-teal-200 hover:bg-teal-400/28 cursor-pointer"
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-teal-400/50 bg-teal-400/18 px-3 py-2.5 text-xs font-bold text-teal-200 hover:bg-teal-400/28 cursor-pointer sm:px-4 sm:py-3"
               >
-                <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  <span>Field Patch (+{REPAIR_PARTIAL_AMOUNT}% Hull)</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
+                  <span className="truncate">Field Patch (+{REPAIR_PARTIAL_AMOUNT}%)</span>
                 </span>
-                <span className="font-mono whitespace-nowrap">
-                  Watch {REPAIR_PARTIAL_ADS} Ads ({Math.min(profile.repairAdsProgress, REPAIR_PARTIAL_ADS)}/{REPAIR_PARTIAL_ADS})
+                <span className="font-mono text-[11px] whitespace-nowrap shrink-0 sm:text-xs">
+                  {Math.min(profile.repairAdsProgress, REPAIR_PARTIAL_ADS)}/{REPAIR_PARTIAL_ADS} Ads
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleWatchRepairAd('FULL')}
-                className="flex w-full items-center justify-between rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-4 py-3 text-xs font-bold text-emerald-200 hover:bg-emerald-500/28 cursor-pointer"
+                className="flex w-full items-center justify-between gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-3 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/28 cursor-pointer sm:px-4 sm:py-3"
               >
-                <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  <span>Full Overhaul (100% Hull)</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" aria-hidden="true" />
+                  <span className="truncate">Full Overhaul (100%)</span>
                 </span>
-                <span className="font-mono whitespace-nowrap">
-                  Watch {REPAIR_FULL_ADS} Ads ({profile.repairAdsProgress}/{REPAIR_FULL_ADS})
+                <span className="font-mono text-[11px] whitespace-nowrap shrink-0 sm:text-xs">
+                  {profile.repairAdsProgress}/{REPAIR_FULL_ADS} Ads
                 </span>
               </button>
 
@@ -1987,7 +1999,7 @@ export default function App() {
                   type="button"
                   disabled={profile.credits < repairCosts.partialCostSc}
                   onClick={() => handleRepairWithCredits('PARTIAL')}
-                  className={`rounded-lg py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                  className={`rounded-lg px-2 py-2.5 font-mono text-[11px] font-bold tabular-nums whitespace-nowrap sm:text-xs ${
                     profile.credits >= repairCosts.partialCostSc
                       ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
                       : 'bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -1999,7 +2011,7 @@ export default function App() {
                   type="button"
                   disabled={profile.credits < repairCosts.fullCostSc}
                   onClick={() => handleRepairWithCredits('FULL')}
-                  className={`rounded-lg py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                  className={`rounded-lg px-2 py-2.5 font-mono text-[11px] font-bold tabular-nums whitespace-nowrap sm:text-xs ${
                     profile.credits >= repairCosts.fullCostSc
                       ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300 cursor-pointer'
                       : 'bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -2008,22 +2020,6 @@ export default function App() {
                   Full · {repairCosts.fullCostSc.toLocaleString()} SC
                 </button>
               </div>
-
-              {instantRepairPack && (
-                <button
-                  type="button"
-                  disabled={checkoutBusyId === instantRepairPack.id}
-                  onClick={() => handlePurchaseProduct(instantRepairPack)}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-yellow-400 py-3 font-mono text-xs font-bold text-slate-950 hover:bg-yellow-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                >
-                  <Zap className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>
-                    {checkoutBusyId === instantRepairPack.id
-                      ? 'Opening Checkout...'
-                      : `Instant 100% Repair Kit + 4,000 SC · ${instantRepairPack.priceUsd}`}
-                  </span>
-                </button>
-              )}
             </div>
 
             <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
@@ -2094,6 +2090,7 @@ export default function App() {
           }}
         />
       )}
+
     </div>
   );
 }

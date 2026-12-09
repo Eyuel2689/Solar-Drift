@@ -4,6 +4,7 @@
   "description": "A high-speed 3D desert canyon hover-racing game built with Three.js.",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#140e12",
   "theme_color": "#f59e0b",
   "icons": [

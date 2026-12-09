@@ -110,9 +110,9 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
 export const HULL_CRITICAL_THRESHOLD = 25; // <= 25% grounds the aircraft until repaired
 export const HULL_DAMAGED_THRESHOLD = 65; // < 65% incurs -1 starting shield & -8% speed penalty
 export const REPAIR_PARTIAL_AMOUNT = 45; // +45% hull restored
-export const REPAIR_PARTIAL_COST_SC = 12000;
+export const REPAIR_PARTIAL_COST_SC = 400;
 export const REPAIR_PARTIAL_ADS = 2; // Watch 2 rewarded ads for partial repair
-export const REPAIR_FULL_COST_SC = 24000;
+export const REPAIR_FULL_COST_SC = 800;
 export const REPAIR_FULL_ADS = 3; // Watch 3 rewarded ads for full 100% overhaul
 
 // === IN-RUN EMERGENCY REVIVE & REWARDED AD PAYOUTS ===
@@ -146,8 +146,8 @@ export function getEffectiveRepairCosts(profile: PlayerProfile): {
   const plane = PLANE_PRESETS[profile.selectedPlane] ?? PLANE_PRESETS.STRIKER_MK1;
   const discount = Math.min(0.65, plane.repairDiscount + (profile.hasSolarPass ? 0.2 : 0));
   return {
-    partialCostSc: Math.round((REPAIR_PARTIAL_COST_SC * (1 - discount)) / 100) * 100,
-    fullCostSc: Math.round((REPAIR_FULL_COST_SC * (1 - discount)) / 100) * 100,
+    partialCostSc: Math.round((REPAIR_PARTIAL_COST_SC * (1 - discount)) / 10) * 10,
+    fullCostSc: Math.round((REPAIR_FULL_COST_SC * (1 - discount)) / 10) * 10,
     discountPct: Math.round(discount * 100),
   };
 }
@@ -338,16 +338,6 @@ export const STORE_CATALOG: StoreProduct[] = [
       'Instant access to Solar Rush & Hyper Mach modes',
       '+12,000 bonus Solar Credits immediately',
     ],
-  },
-  {
-    id: 'repair_kit_instant',
-    name: 'Instant Repair Kit',
-    tagline: 'Immediate 100% hull overhaul + 4,000 SC',
-    priceUsd: '$0.99',
-    amountCents: 99,
-    credits: 4000,
-    restoresHull: true,
-    badge: 'Quick Fix',
   },
   {
     id: 'pack_starter_15k',

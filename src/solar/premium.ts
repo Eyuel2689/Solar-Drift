@@ -1261,22 +1261,6 @@ export const PREMIUM_BUNDLES: PremiumBundle[] = [
       'All 4 tactical avionics HUDs + 6,000 bonus SC',
     ],
   },
-  {
-    id: 'bundle_repair_overhaul',
-    name: 'Emergency Overhaul Kit',
-    tagline: 'Instant 100% hull restore + 5,000 SC',
-    badge: 'Instant Fix',
-    priceUsd: '$1.99',
-    amountCents: 199,
-    credits: 5000,
-    restoresHull: true,
-    highlights: [
-      'Immediately restores aircraft Hull to 100%',
-      'Clears grounded & damaged shield penalties',
-      'Skip waiting for repair ads or spending 24k SC',
-      '+5,000 bonus Solar Credits',
-    ],
-  },
 ];
 
 export const TIER_BADGE_CLASSES: Record<PremiumTier, string> = {
