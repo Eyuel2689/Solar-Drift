@@ -25,13 +25,13 @@ android {
     namespace = "com.solardrift.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.solardrift.app"
+        applicationId = "com.solardrift.app"
         minSdk = rootProject.ext.minSdkVersion
         targetSdk = rootProject.ext.targetSdkVersion
-        versionCode resolvedVersionCode
-        versionName resolvedVersionName
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         manifestPlaceholders = [admobAppId: resolvedAdmobAppId]
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         androidResources {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -42,23 +42,20 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             release {
-                storeFile file(envKeystorePath)
-                storePassword envKeystorePassword
-                keyAlias envKeyAlias
-                keyPassword envKeyPassword
-                enableV1Signing true
-                enableV2Signing true
-                enableV3Signing true
+                storeFile = file(envKeystorePath)
+                storePassword = envKeystorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasReleaseSigning) {
-                signingConfig signingConfigs.release
+                signingConfig = signingConfigs.release
             }
         }
     }

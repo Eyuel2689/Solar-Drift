@@ -48,13 +48,24 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
+      - name: Setup Android SDK (Android 37.0 + Build Tools 37.0.0)
         uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-37.0
+            build-tools;37.0.0
 
-      - name: Install Android 37 SDK & Build Tools
+      - name: Ensure Android 37 SDK platform alias & licenses
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          echo "y" | sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
+          fi
+          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v6
@@ -73,8 +84,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p single-bundle
-          if [ "$FORCE_REGEN" != "true" ] && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > android/app/release.keystore
+          CLEAN_KEYSTORE_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ')
+          if [ "$FORCE_REGEN" != "true" ] && [ -n "$CLEAN_KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            printf '%s' "$CLEAN_KEYSTORE_B64" | base64 --decode > android/app/release.keystore
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "generated=false" >> "$GITHUB_OUTPUT"
             echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
@@ -216,7 +228,8 @@ jobs:
       - name: Verify and stage signed Test APK
         run: |
           set -euo pipefail
-          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
           test -n "$APKSIGNER"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             cp android/app/build/outputs/apk/release/app-release.apk single-bundle/solar-drift-test.apk
