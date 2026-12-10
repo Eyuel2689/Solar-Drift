@@ -48,6 +48,14 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 37 SDK & Build Tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          echo "y" | sdkmanager "platforms;android-37" "build-tools;37.0.0"
+
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v6
         with:
@@ -193,11 +201,13 @@ jobs:
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             ./gradlew assembleRelease \
+              --no-daemon --stacktrace \
               -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
               -PversionCode="${{ steps.version.outputs.code }}"
           else
             ./gradlew assembleDebug \
+              --no-daemon --stacktrace \
               -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
               -PversionCode="${{ steps.version.outputs.code }}"
@@ -207,6 +217,7 @@ jobs:
         run: |
           set -euo pipefail
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
+          test -n "$APKSIGNER"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             cp android/app/build/outputs/apk/release/app-release.apk single-bundle/solar-drift-test.apk
           else
@@ -237,6 +248,7 @@ jobs:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
         run: |
           ./gradlew bundleRelease \
+            --no-daemon --stacktrace \
             -PadmobTestMode=false \
             -PversionName="${{ steps.version.outputs.name }}" \
             -PversionCode="${{ steps.version.outputs.code }}"
