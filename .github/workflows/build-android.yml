@@ -51,10 +51,7 @@ jobs:
       - name: Setup Android SDK (Android 37.0 + Build Tools 37.0.0)
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-37.0
-            build-tools;37.0.0
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
 
       - name: Ensure Android 37 SDK platform alias & licenses
         run: |
@@ -62,6 +59,9 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           test -n "$SDK_ROOT"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+            echo "y" | sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+          fi
           if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
             ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
           fi
@@ -96,7 +96,7 @@ jobs:
             echo "Using saved GitHub Secret upload keystore."
           elif [ "$EVENT_NAME" != "pull_request" ]; then
             mkdir -p single-bundle/signing-key
-            STORE_PASS=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 24)
+            STORE_PASS=$(openssl rand -hex 12)
             KEY_PASS="$STORE_PASS"
             ALIAS="solar-drift-upload"
 
@@ -274,8 +274,9 @@ jobs:
           # Verify AAB cryptographic signature without -strict (Google Play upload keys are self-signed)
           VERIFY_OUT=$(jarsigner -verify single-bundle/solar-drift-playstore.aab)
           echo "$VERIFY_OUT"
-          echo "$VERIFY_OUT" | grep -q "jar verified."
-          jar tf single-bundle/solar-drift-playstore.aab | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'
+          printf '%s\n' "$VERIFY_OUT" | grep -E "jar verified\."
+          AAB_ENTRIES=$(jar tf single-bundle/solar-drift-playstore.aab)
+          printf '%s\n' "$AAB_ENTRIES" | grep -E '^META-INF/.*\.(RSA|DSA|EC)$'
 
       - name: Add README inside single bundle
         run: |
