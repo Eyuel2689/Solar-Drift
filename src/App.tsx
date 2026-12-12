@@ -8,6 +8,7 @@ import {
   Clock,
   Coins,
   Flame,
+  Loader2,
   Lock,
   Music,
   Pause,
@@ -25,7 +26,11 @@ import {
 } from 'lucide-react';
 import { GameHubModal, HubTab } from './components/GameHubModal';
 import { RewardedAdModal } from './components/RewardedAdModal';
-import { RewardedAdRequest, tryShowNativeRewardedAd } from './solar/ads';
+import {
+  isNativeAdMobAvailable,
+  RewardedAdRequest,
+  tryShowNativeRewardedAd,
+} from './solar/ads';
 import {
   buildMissionsForDate,
   DAILY_STREAK_REWARDS,
@@ -207,6 +212,8 @@ export default function App() {
   const [runDoubled, setRunDoubled] = useState<boolean>(false);
   const [lastWheelDate, setLastWheelDate] = useState<string>(() => loadLastWheelDate());
   const [wheelAdSpinToken, setWheelAdSpinToken] = useState<number>(0);
+  const [adLoading, setAdLoading] = useState<RewardedAdRequest | null>(null);
+  const adLoadingRef = useRef<boolean>(false);
   const [activeAd, setActiveAd] = useState<{
     request: RewardedAdRequest;
     onReward: () => void;
@@ -347,12 +354,12 @@ export default function App() {
     };
   }, [handleRunComplete]);
 
-  // Block game keyboard shortcuts whenever Pilot Hub, Grounded prompt, or Rewarded Ad modal is open
+  // Block game keyboard shortcuts whenever Pilot Hub, Grounded prompt, Loading, or Rewarded Ad modal is open
   useEffect(() => {
     engineRef.current?.setKeyboardBlocked(
-      hubTab !== null || activeAd !== null || groundedPromptOpen
+      hubTab !== null || activeAd !== null || adLoading !== null || groundedPromptOpen
     );
-  }, [hubTab, activeAd, groundedPromptOpen]);
+  }, [hubTab, activeAd, adLoading, groundedPromptOpen]);
 
   // Subscribe to Firebase Google Auth state
   useEffect(() => {
@@ -516,19 +523,37 @@ export default function App() {
     }
   }, [persistProfile, showNotice]);
 
-  // Unified Google AdMob rewarded ad trigger (uses native SDK when wrapped, web fallback in browser)
+  // Unified Google AdMob rewarded ad trigger (shows Loading until native ad loads, web fallback in browser)
   const triggerRewardedAd = useCallback(
     async (request: RewardedAdRequest, onReward: () => void) => {
-      const outcome = await tryShowNativeRewardedAd(request.placement);
-      if (outcome === 'rewarded') {
-        onReward();
-        return;
+      if (adLoadingRef.current) return;
+      adLoadingRef.current = true;
+      const showNativeLoading = isNativeAdMobAvailable();
+      if (showNativeLoading) {
+        setAdLoading(request);
       }
-      if (outcome === 'dismissed') {
-        showNotice('Rewarded video closed before completion. No reward granted.');
-        return;
+      try {
+        const outcome = await tryShowNativeRewardedAd(request.placement, {
+          onAdReady: () => setAdLoading(null),
+        });
+        setAdLoading(null);
+        if (outcome === 'rewarded') {
+          onReward();
+          return;
+        }
+        if (outcome === 'dismissed') {
+          showNotice('Rewarded video closed before completion. No reward granted.');
+          return;
+        }
+        if (outcome === 'failed') {
+          showNotice('Rewarded ad failed to load. Please check your connection and try again.');
+          return;
+        }
+        setActiveAd({ request, onReward });
+      } finally {
+        adLoadingRef.current = false;
+        setAdLoading(null);
       }
-      setActiveAd({ request, onReward });
     },
     [showNotice]
   );
@@ -2073,6 +2098,33 @@ export default function App() {
           onRequestWheelAdSpin={handleRequestWheelAdSpin}
           notice={hubNotice}
         />
+      )}
+
+      {/* === REWARDED AD LOADING DISPLAY === */}
+      {adLoading && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-label="Loading rewarded ad"
+        >
+          <div className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#12151f] px-6 py-6 text-center shadow-2xl">
+            <Loader2
+              className="mx-auto h-9 w-9 animate-spin text-amber-400"
+              aria-hidden="true"
+            />
+            <div className="mt-3 font-display text-lg font-bold tracking-wide text-white">
+              Loading...
+            </div>
+            <div className="mt-1 text-xs font-medium text-slate-300">
+              {adLoading.title}
+            </div>
+            <div className="mt-1 text-[11px] text-amber-300/90">
+              {adLoading.rewardSummary}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* === GOOGLE ADMOB REWARDED AD FALLBACK MODAL (WEB PREVIEW) === */}

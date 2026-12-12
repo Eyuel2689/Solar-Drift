@@ -40,10 +40,18 @@ export interface RewardedAdRequest {
   durationSec?: number;
 }
 
+interface NativePluginListenerHandle {
+  remove: () => Promise<void>;
+}
+
 interface NativeCapacitorAdMob {
   initialize?: (opts?: { initializeForTesting?: boolean }) => Promise<unknown>;
   prepareRewardVideoAd?: (opts: { adId: string; isTesting?: boolean }) => Promise<unknown>;
   showRewardVideoAd?: () => Promise<{ type?: string; amount?: number }>;
+  addListener?: (
+    eventName: string,
+    listenerFunc: (...args: unknown[]) => void
+  ) => Promise<NativePluginListenerHandle>;
 }
 
 interface NativeCordovaAdMob {
@@ -77,37 +85,98 @@ export function isNativeAdMobAvailable(): boolean {
   );
 }
 
+export interface NativeRewardedAdOptions {
+  /** Called once the rewarded ad has loaded and is presenting (or failed to show). */
+  onAdReady?: () => void;
+}
+
+function isUserDismissalError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; message?: unknown };
+  const code = String(record.code || '').toUpperCase();
+  const msg = String(record.message || '').toLowerCase();
+  return (
+    code.includes('CANCELLED') ||
+    code.includes('DISMISSED') ||
+    msg.includes('dismissed before earning') ||
+    msg.includes('closed before')
+  );
+}
+
 /**
  * Attempts to show a native Google Mobile Ads Rewarded Ad when running inside an
  * Android/Capacitor/Cordova wrapper. Returns:
  * - 'rewarded' if the native ad completed and granted the reward
- * - 'dismissed' if the user closed the native ad early or it failed to fill
+ * - 'dismissed' if the user closed the native ad early before earning the reward
+ * - 'failed' if the native ad failed to load or present
  * - 'web_fallback' if running in a regular browser without a native AdMob bridge
  */
 export async function tryShowNativeRewardedAd(
-  placement: RewardedPlacement
-): Promise<'rewarded' | 'dismissed' | 'web_fallback'> {
+  placement: RewardedPlacement,
+  options?: NativeRewardedAdOptions
+): Promise<'rewarded' | 'dismissed' | 'failed' | 'web_fallback'> {
   if (typeof window === 'undefined') return 'web_fallback';
   const w = getGlobalWindow();
   const adUnitId = ADMOB_CONFIG.rewardedAdUnitId;
 
+  let readyNotified = false;
+  const notifyReady = () => {
+    if (readyNotified) return;
+    readyNotified = true;
+    options?.onAdReady?.();
+  };
+
   // 1. Capacitor Community AdMob plugin
   const capAdMob = w.Capacitor?.Plugins?.AdMob;
   if (capAdMob?.prepareRewardVideoAd && capAdMob?.showRewardVideoAd) {
+    const handles: NativePluginListenerHandle[] = [];
+    let prepared = false;
     try {
+      if (typeof capAdMob.addListener === 'function') {
+        const watchedEvents = [
+          'onRewardedVideoAdShowed',
+          'onRewardedVideoAdFailedToLoad',
+          'onRewardedVideoAdFailedToShow',
+          'onRewardedVideoAdDismissed',
+        ];
+        const registered = await Promise.all(
+          watchedEvents.map((ev) =>
+            capAdMob.addListener!(ev, () => notifyReady()).catch(() => null)
+          )
+        );
+        for (const handle of registered) {
+          if (handle) handles.push(handle);
+        }
+      }
+
       if (!capacitorAdMobInitialized && capAdMob.initialize) {
         await capAdMob.initialize();
         capacitorAdMobInitialized = true;
       }
+
       await capAdMob.prepareRewardVideoAd({
         adId: adUnitId,
         isTesting: ADMOB_CONFIG.isTesting,
       });
+      prepared = true;
+
+      if (handles.length === 0) {
+        notifyReady();
+      }
+
       const reward = await capAdMob.showRewardVideoAd();
+      notifyReady();
       return reward ? 'rewarded' : 'dismissed';
     } catch (err) {
+      notifyReady();
       console.warn('Native Capacitor AdMob rewarded ad unavailable:', err);
-      return 'dismissed';
+      if (prepared && isUserDismissalError(err)) {
+        return 'dismissed';
+      }
+      return 'failed';
+    } finally {
+      notifyReady();
+      await Promise.all(handles.map((h) => h.remove().catch(() => {})));
     }
   }
 
@@ -116,11 +185,13 @@ export async function tryShowNativeRewardedAd(
     try {
       const ad = new w.admob.RewardedAd({ adUnitId });
       await ad.load();
+      notifyReady();
       await ad.show();
       return 'rewarded';
     } catch (err) {
+      notifyReady();
       console.warn('Native Cordova AdMob rewarded ad unavailable:', err);
-      return 'dismissed';
+      return 'failed';
     }
   }
 
@@ -128,10 +199,12 @@ export async function tryShowNativeRewardedAd(
   if (w.AndroidAdMob?.showRewardedAd) {
     try {
       const ok = await Promise.resolve(w.AndroidAdMob.showRewardedAd(adUnitId, placement));
+      notifyReady();
       return ok ? 'rewarded' : 'dismissed';
     } catch (err) {
+      notifyReady();
       console.warn('AndroidAdMob bridge error:', err);
-      return 'dismissed';
+      return 'failed';
     }
   }
 
