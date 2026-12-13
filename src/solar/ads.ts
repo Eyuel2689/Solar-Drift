@@ -47,11 +47,11 @@ interface NativePluginListenerHandle {
 interface NativeCapacitorAdMob {
   initialize?: (opts?: { initializeForTesting?: boolean }) => Promise<unknown>;
   prepareRewardVideoAd?: (opts: { adId: string; isTesting?: boolean }) => Promise<unknown>;
-  showRewardVideoAd?: () => Promise<{ type?: string; amount?: number }>;
+  showRewardVideoAd?: (opts?: Record<string, unknown>) => Promise<{ type?: string; amount?: number }>;
   addListener?: (
     eventName: string,
     listenerFunc: (...args: unknown[]) => void
-  ) => Promise<NativePluginListenerHandle>;
+  ) => NativePluginListenerHandle | Promise<NativePluginListenerHandle>;
 }
 
 interface NativeCordovaAdMob {
@@ -139,18 +139,23 @@ export async function tryShowNativeRewardedAd(
           'onRewardedVideoAdFailedToShow',
           'onRewardedVideoAdDismissed',
         ];
-        const registered = await Promise.all(
-          watchedEvents.map((ev) =>
-            capAdMob.addListener!(ev, () => notifyReady()).catch(() => null)
-          )
-        );
-        for (const handle of registered) {
-          if (handle) handles.push(handle);
+        for (const ev of watchedEvents) {
+          try {
+            // Note: Capacitor's injected native bridge returns { remove } synchronously
+            // while registerPlugin() proxies return a Promise<{ remove }>. Handle both safely.
+            const rawHandle = capAdMob.addListener(ev, () => notifyReady());
+            const resolvedHandle = await Promise.resolve(rawHandle);
+            if (resolvedHandle && typeof resolvedHandle.remove === 'function') {
+              handles.push(resolvedHandle);
+            }
+          } catch {
+            // Non-fatal: continue even if event listener registration is unsupported
+          }
         }
       }
 
       if (!capacitorAdMobInitialized && capAdMob.initialize) {
-        await capAdMob.initialize();
+        await capAdMob.initialize({});
         capacitorAdMobInitialized = true;
       }
 
@@ -164,7 +169,7 @@ export async function tryShowNativeRewardedAd(
         notifyReady();
       }
 
-      const reward = await capAdMob.showRewardVideoAd();
+      const reward = await capAdMob.showRewardVideoAd({});
       notifyReady();
       return reward ? 'rewarded' : 'dismissed';
     } catch (err) {
@@ -176,7 +181,9 @@ export async function tryShowNativeRewardedAd(
       return 'failed';
     } finally {
       notifyReady();
-      await Promise.all(handles.map((h) => h.remove().catch(() => {})));
+      await Promise.all(
+        handles.map((h) => Promise.resolve().then(() => h.remove()).catch(() => {}))
+      );
     }
   }
 
