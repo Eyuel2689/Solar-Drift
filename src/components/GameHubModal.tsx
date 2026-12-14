@@ -411,12 +411,12 @@ export function GameHubModal({
                 )}
               </div>
 
-              {/* Craft Upgrades (Tens of thousands of SC) */}
+              {/* Craft Upgrades (Hundreds of SC) */}
               <div>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="font-display text-base font-bold text-white">Craft Upgrades</h3>
                   <span className="text-xs text-slate-400">
-                    Required to unlock Solar Rush (2+) &amp; Hyper Mach (5+) · reduces hull wear
+                    Boost surge speed, max shields, shard pull &amp; reduce hull wear
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

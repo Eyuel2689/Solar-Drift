@@ -14,14 +14,25 @@ export type CameraMode = 'CHASE' | 'LOW_WING';
 
 export type GameMode = 'ENDLESS' | 'SOLAR_RUSH' | 'HYPER_MACH' | 'APEX_OVERDRIVE';
 
+export type BlitzMedal = 'BRONZE' | 'SILVER' | 'GOLD' | null;
+
+export interface BlitzMedalInfo {
+  medal: Exclude<BlitzMedal, null>;
+  label: string;
+  bonusCredits: number;
+}
+
 export interface GameModeSpec {
   id: GameMode;
   label: string;
   shortLabel: string;
+  topographyLabel: string;
+  tagline: string;
   description: string;
   payoutLabel: string;
   creditMultiplier: number;
   scoreMultiplier: number;
+  durationSec: number | null; // null = unlimited (Endless only)
   requirementLabel?: string;
   premiumOnly?: boolean;
 }
@@ -31,41 +42,49 @@ export const GAME_MODE_SPECS: Record<GameMode, GameModeSpec> = {
     id: 'ENDLESS',
     label: 'Endless Drift',
     shortLabel: 'Endless',
-    description: 'Classic infinite canyon run with progressive speed & rising hull wear.',
+    topographyLabel: 'Golden Mesa Canyon',
+    tagline: 'Golden Mesa · Unlimited time survival with dense canyon hazards & 1,100 m waves',
+    description: 'Classic unlimited-time survival run through rotating biomes packed with spires, barriers & pylons.',
     payoutLabel: '1.0× SC',
     creditMultiplier: 1.0,
     scoreMultiplier: 1.0,
+    durationSec: null,
   },
   SOLAR_RUSH: {
     id: 'SOLAR_RUSH',
-    label: 'Solar Rush (90s)',
-    shortLabel: 'Rush 90s',
-    description: 'Beat the clock! Solar rings +4s, Sky rings +7s, Near misses +2s.',
+    label: 'Canyon Blitz (90s)',
+    shortLabel: 'Blitz 90s',
+    topographyLabel: 'Cobalt Salt Flats',
+    tagline: 'Cobalt Salt Flats · 90s timed sprint · Heavy barrier gauntlets & Medal finishes',
+    description: 'Timed 90s run across wide salt flats packed with twin monoliths, barriers & stunt ramps.',
     payoutLabel: '1.3× SC',
     creditMultiplier: 1.3,
-    scoreMultiplier: 1.25,
-    requirementLabel: 'Requires 3+ Upgrades, New Plane, or VIP',
+    scoreMultiplier: 1.35,
+    durationSec: 90,
   },
   HYPER_MACH: {
     id: 'HYPER_MACH',
-    label: 'Hyper Mach',
-    shortLabel: 'Hyper',
-    description: 'High-velocity start (460+ km/h) for elite reflexes & boosted payouts.',
-    payoutLabel: '1.65× SC',
-    creditMultiplier: 1.65,
-    scoreMultiplier: 1.55,
-    requirementLabel: 'Requires 8+ Upgrades, Any Premium Plane ($3.99+), or VIP',
+    label: 'Sonic Surge (75s)',
+    shortLabel: 'Sonic 75s',
+    topographyLabel: 'Twilight Crystal Gorge',
+    tagline: 'Crystal Gorge · 75s laser & crystal gauntlet · 3-chain Resonance Magnet',
+    description: 'Timed 75s crystal spire & sweeping laser drone course with 10× combos & Crystal Resonance.',
+    payoutLabel: '1.5× SC',
+    creditMultiplier: 1.5,
+    scoreMultiplier: 1.65,
+    durationSec: 75,
   },
   APEX_OVERDRIVE: {
     id: 'APEX_OVERDRIVE',
-    label: 'Apex Overdrive',
-    shortLabel: 'Apex VIP',
-    description: 'Blistering 540+ km/h sovereign circuit with huge SC & score multipliers.',
-    payoutLabel: '2.5× SC',
-    creditMultiplier: 2.5,
-    scoreMultiplier: 2.2,
-    requirementLabel: 'Exclusive: $5.99+ Premium Plane (Manta / Seraph / Valhalla)',
-    premiumOnly: true,
+    label: 'Magma Gauntlet (60s)',
+    shortLabel: 'Magma 60s',
+    topographyLabel: 'Volcanic Magma Rift',
+    tagline: 'Volcanic Rift · 60s tight crusher gauntlet · Scarce coins & Nitro, high crash risk',
+    description: '60s volcanic survival sprint packed with sliding crushers & laser gates with scarce coins & Nitro.',
+    payoutLabel: '1.45× SC',
+    creditMultiplier: 1.45,
+    scoreMultiplier: 1.75,
+    durationSec: 60,
   },
 };
 
@@ -75,6 +94,29 @@ export const GAME_MODE_ORDER: GameMode[] = [
   'HYPER_MACH',
   'APEX_OVERDRIVE',
 ];
+
+export const SPOTLIGHT_BONUS_MULT = 1.25;
+
+export function getDailySpotlightMode(dateKey: string): GameMode {
+  const epochDay = Math.floor(Date.parse(`${dateKey}T00:00:00Z`) / 86400000);
+  const idx = Number.isFinite(epochDay)
+    ? ((epochDay % GAME_MODE_ORDER.length) + GAME_MODE_ORDER.length) % GAME_MODE_ORDER.length
+    : 0;
+  return GAME_MODE_ORDER[idx];
+}
+
+export function getBlitzMedal(score: number, distance: number): BlitzMedalInfo | null {
+  if (score >= 45000 || distance >= 5200) {
+    return { medal: 'GOLD', label: 'Gold Medal', bonusCredits: 350 };
+  }
+  if (score >= 25000 || distance >= 3600) {
+    return { medal: 'SILVER', label: 'Silver Medal', bonusCredits: 200 };
+  }
+  if (score >= 12000 || distance >= 2200) {
+    return { medal: 'BRONZE', label: 'Bronze Medal', bonusCredits: 100 };
+  }
+  return null;
+}
 
 export interface CraftUpgrades {
   nitro: number; // 0..5
@@ -94,6 +136,9 @@ export interface RunReport {
   hullDamage: number;
   impactsTaken: number;
   livery: LiveryId;
+  gameMode: GameMode;
+  blitzMedal: BlitzMedal;
+  blitzMedalBonus: number;
 }
 
 export interface BiomePreset {
@@ -166,6 +211,12 @@ export interface HudState {
   gameMode: GameMode;
   timeRemaining: number; // used in SOLAR_RUSH mode
   overdriveTimer: number; // seconds left of Overdrive Headstart
+  resonanceTimer: number; // Sonic Surge 6s Crystal Resonance Magnet Aura
+  milestoneTimer: number; // Endless 10s Sector Milestone Wave
+  blitzOvertime: boolean; // Blitz Final 15s Overtime active
+  spotlightBonusActive: boolean; // +25% SC Daily Mode Spotlight active
+  blitzMedal: BlitzMedal;
+  blitzMedalBonus: number;
   endReason: 'SHIELDS' | 'TIME' | null;
   sector: number;
   biome: BiomeId;
@@ -276,7 +327,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'STEALTH_OBSIDIAN',
     label: 'Obsidian',
     tier: 'Rare',
-    priceCredits: 22000,
+    priceCredits: 24000,
     swatch: '#334155',
     primaryColor: 0x1e2430,
     primaryRoughness: 0.36,
@@ -291,7 +342,7 @@ export const LIVERY_PRESETS: Record<LiveryId, LiveryPreset> = {
     id: 'CRIMSON_APEX',
     label: 'Crimson Apex',
     tier: 'Epic',
-    priceCredits: 36000,
+    priceCredits: 38000,
     swatch: '#DC2626',
     primaryColor: 0xb91c1c,
     primaryRoughness: 0.2,

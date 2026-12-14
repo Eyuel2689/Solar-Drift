@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Award,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -9,7 +10,6 @@ import {
   Coins,
   Flame,
   Loader2,
-  Lock,
   Music,
   Pause,
   Play,
@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShoppingBag,
   Sparkles,
+  Star,
   Target,
   Volume2,
   VolumeX,
@@ -32,18 +33,21 @@ import {
   tryShowNativeRewardedAd,
 } from './solar/ads';
 import {
+  addDailySpotlightDistance,
   buildMissionsForDate,
   DAILY_STREAK_REWARDS,
   extractUpgrades,
   getEffectiveRepairCosts,
   getHullCondition,
-  getModeLockReason,
   getUtcDateKey,
   getYesterdayUtcKey,
   HULL_CRITICAL_THRESHOLD,
   loadLocalProfile,
+  loadModeRecords,
+  ModeRecords,
   normalizeDailyCounters,
   PlayerProfile,
+  recordModeResult,
   REPAIR_FULL_ADS,
   REPAIR_PARTIAL_ADS,
   REPAIR_PARTIAL_AMOUNT,
@@ -88,10 +92,12 @@ import {
   GAME_MODE_ORDER,
   GAME_MODE_SPECS,
   GameMode,
+  getDailySpotlightMode,
   HudState,
   LIVERY_PRESETS,
   LiveryId,
   RunReport,
+  SPOTLIGHT_BONUS_MULT,
 } from './solar/types';
 
 const INITIAL_HUD: HudState = {
@@ -119,6 +125,12 @@ const INITIAL_HUD: HudState = {
   gameMode: 'ENDLESS',
   timeRemaining: 90,
   overdriveTimer: 0,
+  resonanceTimer: 0,
+  milestoneTimer: 0,
+  blitzOvertime: false,
+  spotlightBonusActive: false,
+  blitzMedal: null,
+  blitzMedalBonus: 0,
   endReason: null,
   sector: 1,
   biome: 'GOLDEN_MESA',
@@ -198,6 +210,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [restoreBusy, setRestoreBusy] = useState<boolean>(false);
   const [profile, setProfile] = useState<PlayerProfile>(() => loadLocalProfile());
+  const [modeRecords, setModeRecords] = useState<ModeRecords>(() => loadModeRecords());
   const profileRef = useRef<PlayerProfile>(profile);
   const userRef = useRef<User | null>(null);
 
@@ -290,6 +303,13 @@ export default function App() {
         dailyDistance: base.dailyDistance + report.distance,
         updatedAt: Date.now(),
       };
+      const today = getUtcDateKey();
+      setModeRecords(
+        recordModeResult(report.gameMode, report.score, report.distance, report.blitzMedal)
+      );
+      if (report.gameMode === getDailySpotlightMode(today)) {
+        addDailySpotlightDistance(report.distance, today);
+      }
       setLastSettledCredits(report.creditsEarned);
       setLastHullDamage(report.hullDamage);
       persistProfile(next);
@@ -996,12 +1016,6 @@ export default function App() {
 
   const attemptLaunchRun = (overdrive = false) => {
     const cur = profileRef.current;
-    const lockReason = getModeLockReason(hud.gameMode, cur);
-    if (lockReason) {
-      showNotice(lockReason);
-      setHubTab('HANGAR');
-      return;
-    }
     if (cur.hullIntegrity <= HULL_CRITICAL_THRESHOLD) {
       setGroundedPromptOpen(true);
       showNotice('Aircraft grounded! Repair your hull before launching.');
@@ -1048,7 +1062,7 @@ export default function App() {
         rewardSummary:
           nextStep >= REVIVE_AD_COUNT
             ? isTimeOut
-              ? '+25s Clock & Hazard Clear'
+              ? '+20s Clock & Hazard Clear'
               : '+2 Shields & Hazard Clear'
             : `Watch ${REVIVE_AD_COUNT - nextStep} more ad to complete reboot`,
         durationSec: 5,
@@ -1069,10 +1083,21 @@ export default function App() {
 
   const handleDoubleRunCredits = () => {
     if (runDoubled || lastSettledCredits !== null) return;
-    const baseProjected = Math.round(
-      (hud.creditsEarnedRun + projectedDistBonus) * GAME_MODE_SPECS[hud.gameMode].creditMultiplier
-    );
-    const boostedTotal = baseProjected * RUN_AD_MULTIPLIER;
+    const spotlightMult = hud.spotlightBonusActive ? SPOTLIGHT_BONUS_MULT : 1.0;
+    const baseProjected =
+      Math.round(
+        (hud.creditsEarnedRun + projectedDistBonus) *
+          GAME_MODE_SPECS[hud.gameMode].creditMultiplier *
+          spotlightMult
+      ) + hud.blitzMedalBonus;
+    const boostedTotal =
+      Math.round(
+        (hud.creditsEarnedRun + projectedDistBonus) *
+          GAME_MODE_SPECS[hud.gameMode].creditMultiplier *
+          spotlightMult *
+          RUN_AD_MULTIPLIER
+      ) + hud.blitzMedalBonus;
+    if (baseProjected <= 0) return;
     void triggerRewardedAd(
       {
         placement: 'DOUBLE_RUN_CREDITS',
@@ -1157,6 +1182,7 @@ export default function App() {
   const biomePreset = BIOME_PRESETS[hud.biome];
 
   const todayKey = getUtcDateKey();
+  const spotlightMode = getDailySpotlightMode(todayKey);
   const canFreeWheelSpin = lastWheelDate !== todayKey;
   const claimableCount =
     buildMissionsForDate(todayKey).filter(
@@ -1166,18 +1192,24 @@ export default function App() {
   const projectedDistBonus = Math.floor(hud.distance / 150) * hud.creditMult;
   const modeSpec = GAME_MODE_SPECS[hud.gameMode];
   const modePayoutMult = modeSpec.creditMultiplier;
-  const projectedRunCredits = Math.round(
-    (hud.creditsEarnedRun + projectedDistBonus) * modePayoutMult
-  );
+  const spotlightActive = hud.gameMode === spotlightMode;
+  const spotlightMult = spotlightActive ? SPOTLIGHT_BONUS_MULT : 1.0;
+  const projectedRunCredits =
+    Math.round((hud.creditsEarnedRun + projectedDistBonus) * modePayoutMult * spotlightMult) +
+    hud.blitzMedalBonus;
   const displayedRunCredits =
     lastSettledCredits !== null ? lastSettledCredits : projectedRunCredits;
+  const activeModeRecord = modeRecords[hud.gameMode];
+  const activeModeBestScore = Math.max(
+    activeModeRecord?.bestScore ?? 0,
+    hud.gameMode === 'ENDLESS' ? profile.bestScore : 0
+  );
   const hudTheme = HUD_THEME_PRESETS[profile.selectedHudTheme] || HUD_THEME_PRESETS.HUD_AMBER;
   const activeTopo =
     TOPOGRAPHY_PRESETS[profile.selectedTopography] || TOPOGRAPHY_PRESETS.RED_MESA;
   const hullCond = getHullCondition(profile.hullIntegrity);
   const repairCosts = getEffectiveRepairCosts(profile);
   const isGrounded = profile.hullIntegrity <= HULL_CRITICAL_THRESHOLD;
-  const activeModeLock = getModeLockReason(hud.gameMode, profile);
 
   return (
     <div
@@ -1305,7 +1337,9 @@ export default function App() {
                 <span>
                   {profile.selectedTopography !== 'RED_MESA'
                     ? activeTopo.label
-                    : biomePreset.label}
+                    : hud.gameMode === 'ENDLESS'
+                      ? biomePreset.label
+                      : modeSpec.topographyLabel}
                 </span>
               </div>
 
@@ -1323,29 +1357,32 @@ export default function App() {
                   {GAME_MODE_ORDER.map((modeId) => {
                     const spec = GAME_MODE_SPECS[modeId];
                     const active = hud.gameMode === modeId;
-                    const locked = Boolean(getModeLockReason(modeId, profile));
+                    const isSpotlight = modeId === spotlightMode;
                     return (
                       <button
                         key={modeId}
                         type="button"
                         onClick={() => engineRef.current?.setGameMode(modeId)}
-                        title={locked ? spec.requirementLabel : spec.description}
+                        title={spec.description}
                         className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer sm:px-2.5 sm:text-xs ${
                           active
-                            ? locked
-                              ? 'bg-slate-700 text-amber-200'
-                              : 'bg-amber-400 text-slate-950'
-                            : locked
-                              ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
-                              : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-200 hover:bg-white/10 hover:text-white'
                         }`}
                       >
-                        {locked && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                        {isSpotlight && (
+                          <Star
+                            className={`h-3 w-3 shrink-0 fill-current ${
+                              active ? 'text-slate-950' : 'text-emerald-300'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        )}
                         <span className="truncate">{spec.shortLabel}</span>
                         {modeId !== 'ENDLESS' && (
                           <span
                             className={`font-mono text-[10px] shrink-0 ${
-                              active && !locked ? 'text-slate-900' : 'text-amber-300'
+                              active ? 'text-slate-900' : 'text-amber-300'
                             }`}
                           >
                             {spec.payoutLabel.replace(' SC', '')}
@@ -1356,21 +1393,26 @@ export default function App() {
                   })}
                 </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px] font-bold text-amber-300/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] sm:justify-start">
+                <p className="mt-1.5 max-w-lg text-[11px] leading-snug text-slate-100/95 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] sm:text-xs">
+                  {modeSpec.tagline}
+                </p>
+
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 font-mono text-[11px] font-bold text-amber-300/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] sm:justify-start">
                   <span>PWR {hud.powerRating} · {hud.creditMult}× SC</span>
-                  {profile.bestScore > 0 && (
+                  {spotlightActive && (
+                    <span className="text-emerald-300">+25% Daily Spotlight</span>
+                  )}
+                  {activeModeBestScore > 0 && (
                     <span className="text-slate-100 tabular-nums">
-                      Best <strong className="text-amber-300">{profile.bestScore.toLocaleString()}</strong>
+                      {modeSpec.shortLabel} Best{' '}
+                      <strong className="text-amber-300">{activeModeBestScore.toLocaleString()}</strong>
+                      {hud.gameMode === 'SOLAR_RUSH' && activeModeRecord?.bestMedal
+                        ? ` · ${activeModeRecord.bestMedal}`
+                        : ''}
                     </span>
                   )}
                 </div>
               </div>
-
-              {activeModeLock && (
-                <p className="mt-1.5 max-w-md rounded-lg border border-amber-400/30 bg-[#12151f]/85 px-2.5 py-1 text-[11px] font-medium text-amber-200">
-                  {activeModeLock}
-                </p>
-              )}
             </div>
           </header>
 
@@ -1384,20 +1426,13 @@ export default function App() {
                 className={`inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold shadow-xl transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white whitespace-nowrap cursor-pointer ${
                   isGrounded
                     ? 'bg-rose-500 text-white hover:bg-rose-400'
-                    : activeModeLock
-                      ? 'bg-slate-700 text-amber-200 hover:bg-slate-600'
-                      : hudTheme.ctaClass
+                    : hudTheme.ctaClass
                 }`}
               >
                 {isGrounded ? (
                   <>
                     <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>Repair to Fly</span>
-                  </>
-                ) : activeModeLock ? (
-                  <>
-                    <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Upgrade to Unlock</span>
                   </>
                 ) : (
                   <>
@@ -1407,7 +1442,7 @@ export default function App() {
                 )}
               </button>
 
-              {!isGrounded && !activeModeLock && (
+              {!isGrounded && (
                 <button
                   type="button"
                   onClick={handleStartOverdrive}
@@ -1647,10 +1682,13 @@ export default function App() {
               </div>
             </div>
 
-            {/* Centered Solar Rush Timer & Overdrive Pill (never overlaps score or shields) */}
-            {(hud.gameMode === 'SOLAR_RUSH' || hud.overdriveTimer > 0) && (
+            {/* Centered Mode Mechanics & Timer Strip */}
+            {(modeSpec.durationSec !== null ||
+              hud.overdriveTimer > 0 ||
+              hud.resonanceTimer > 0 ||
+              hud.milestoneTimer > 0) && (
               <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
-                {hud.gameMode === 'SOLAR_RUSH' && (
+                {modeSpec.durationSec !== null && (
                   <div
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-mono text-sm font-bold shadow-lg tabular-nums sm:text-base ${
                       hud.timeRemaining <= 15
@@ -1665,12 +1703,27 @@ export default function App() {
                       aria-hidden="true"
                     />
                     <span>{formatCountdown(hud.timeRemaining)}</span>
+                    {hud.blitzOvertime && (
+                      <span className="text-[10px] font-extrabold text-rose-300">OVERTIME</span>
+                    )}
                   </div>
                 )}
                 {hud.overdriveTimer > 0 && (
                   <div className="inline-flex items-center gap-1 rounded-md border border-teal-300/60 bg-[#0c1b22]/90 px-2.5 py-1 font-mono text-[11px] font-bold text-teal-200 tabular-nums sm:text-xs">
                     <Zap className="h-3.5 w-3.5 fill-teal-300 text-teal-300" aria-hidden="true" />
                     <span>OVERDRIVE {hud.overdriveTimer.toFixed(1)}s</span>
+                  </div>
+                )}
+                {hud.resonanceTimer > 0 && (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-purple-400/60 bg-[#1b0f2a]/90 px-2.5 py-1 font-mono text-[11px] font-bold text-purple-200 tabular-nums sm:text-xs">
+                    <Sparkles className="h-3.5 w-3.5 text-purple-300" aria-hidden="true" />
+                    <span>MAGNET {hud.resonanceTimer.toFixed(1)}s</span>
+                  </div>
+                )}
+                {hud.milestoneTimer > 0 && (
+                  <div className="inline-flex items-center gap-1 rounded-md border border-amber-300/60 bg-[#1c160b]/90 px-2.5 py-1 font-mono text-[11px] font-bold text-amber-200 tabular-nums sm:text-xs">
+                    <Star className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                    <span>SECTOR WAVE {Math.ceil(hud.milestoneTimer)}s</span>
                   </div>
                 )}
               </div>
@@ -1807,7 +1860,7 @@ export default function App() {
           <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-xl border border-white/15 bg-[#12151f]/96 p-4 shadow-2xl sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="text-xs font-semibold text-rose-400">
-                {hud.endReason === 'TIME' ? 'Solar Rush Complete' : 'Shields Depleted'} ·{' '}
+                {hud.endReason === 'TIME' ? `${modeSpec.shortLabel} Complete` : 'Shields Depleted'} ·{' '}
                 {modeSpec.shortLabel}
               </span>
               <span className="inline-flex items-center gap-1 font-mono text-xs font-bold text-amber-300 tabular-nums">
@@ -1820,11 +1873,30 @@ export default function App() {
                     : profile.hasSolarPass
                       ? ' (VIP)'
                       : ''}
+                {spotlightActive ? ' +25%' : ''}
               </span>
             </div>
             <h2 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
               {hud.endReason === 'TIME' ? 'Time Up' : 'Run Complete'}
             </h2>
+
+            {hud.gameMode === 'SOLAR_RUSH' && hud.blitzMedal && (
+              <div className="mt-2.5 flex items-center justify-between rounded-lg border border-amber-400/35 bg-amber-400/12 px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-amber-200">
+                  <Award className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <span>
+                    {hud.blitzMedal === 'GOLD'
+                      ? 'Gold Medal Finish'
+                      : hud.blitzMedal === 'SILVER'
+                        ? 'Silver Medal Finish'
+                        : 'Bronze Medal Finish'}
+                  </span>
+                </span>
+                <span className="font-mono font-bold text-emerald-300">
+                  +{hud.blitzMedalBonus} SC Bonus
+                </span>
+              </div>
+            )}
 
             <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 border-y border-white/10 py-3 sm:mt-4 sm:gap-x-4 sm:py-4">
               <div>
@@ -1834,9 +1906,11 @@ export default function App() {
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-400 sm:text-xs">Best Score</dt>
+                <dt className="text-[11px] text-slate-400 sm:text-xs">
+                  {modeSpec.shortLabel} Best
+                </dt>
                 <dd className="mt-0.5 font-mono text-xl font-bold text-white tabular-nums sm:text-2xl">
-                  {Math.max(hud.highScore, profile.bestScore).toLocaleString()}
+                  {Math.max(hud.score, activeModeBestScore).toLocaleString()}
                 </dd>
               </div>
               <div>
@@ -1874,7 +1948,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
                   <span className="font-semibold text-emerald-200">
                     {hud.endReason === 'TIME'
-                      ? 'Time Extension (+25s)'
+                      ? 'Time Extension (+20s)'
                       : `Shield Reboot (+${Math.min(hud.maxShields, Math.max(2, Math.ceil(hud.maxShields * 0.5)))} Shields)`}
                   </span>
                   <span className="text-[11px] text-slate-300">
@@ -1922,7 +1996,15 @@ export default function App() {
                   <span className="truncate">Triple Payout ({RUN_AD_MULTIPLIER}× Ad)</span>
                 </span>
                 <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap shrink-0">
-                  +{(projectedRunCredits * RUN_AD_MULTIPLIER).toLocaleString()} SC
+                  +{(
+                    Math.round(
+                      (hud.creditsEarnedRun + projectedDistBonus) *
+                        modePayoutMult *
+                        spotlightMult *
+                        RUN_AD_MULTIPLIER
+                    ) + hud.blitzMedalBonus
+                  ).toLocaleString()}{' '}
+                  SC
                 </span>
               </button>
             )}

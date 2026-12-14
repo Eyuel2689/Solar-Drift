@@ -13,11 +13,16 @@ export interface WorldMaterials {
   shieldGlow: THREE.MeshStandardMaterial;
   rampTop: THREE.MeshStandardMaterial;
   contactShadow: THREE.MeshBasicMaterial;
+  crystalGlow: THREE.MeshStandardMaterial;
+  magmaGlow: THREE.MeshStandardMaterial;
 }
 
 export type TrackEntityKind =
   | 'SPIRE'
+  | 'CRYSTAL'
   | 'PYLON'
+  | 'DRONE_GATE'
+  | 'CRUSHER'
   | 'BARRIER'
   | 'RAMP'
   | 'RING'
@@ -41,6 +46,7 @@ export interface TrackEntity {
   triggered: boolean;
   nearMissed: boolean;
   spinTarget?: THREE.Object3D;
+  railTarget?: THREE.Object3D;
 }
 
 export function createWorldMaterials(
@@ -118,6 +124,20 @@ export function createWorldMaterials(
       transparent: true,
       opacity: 0.5,
       depthWrite: false,
+    }),
+    crystalGlow: new THREE.MeshStandardMaterial({
+      color: 0xc084fc,
+      emissive: 0x7c3aed,
+      emissiveIntensity: 0.85,
+      roughness: 0.16,
+      metalness: 0.42,
+    }),
+    magmaGlow: new THREE.MeshStandardMaterial({
+      color: 0xfb923c,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.05,
+      roughness: 0.28,
+      metalness: 0.35,
     }),
   };
 }
@@ -582,3 +602,208 @@ export function createShieldEntity(mats: WorldMaterials, x: number, z: number): 
     spinTarget: spin,
   };
 }
+
+/**
+ * Twilight Gorge obstacle: luminous multi-faceted amethyst quartz spire cluster.
+ */
+export function createCrystalEntity(mats: WorldMaterials, x: number, z: number): TrackEntity {
+  const group = new THREE.Group();
+  const height = 7.4 + Math.random() * 3.8;
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 2.05, 1.0, 6), mats.darkRock);
+  base.position.y = 0.5;
+  base.castShadow = true;
+  group.add(base);
+
+  const mainCrystal = new THREE.Mesh(
+    new THREE.ConeGeometry(1.15, height, 6),
+    mats.crystalGlow
+  );
+  mainCrystal.position.y = 0.8 + height / 2;
+  mainCrystal.rotation.y = Math.random() * Math.PI;
+  mainCrystal.castShadow = true;
+  group.add(mainCrystal);
+
+  [-1, 1].forEach((side, idx) => {
+    const subH = height * (0.48 + idx * 0.12);
+    const shard = new THREE.Mesh(new THREE.ConeGeometry(0.62, subH, 5), mats.crystalGlow);
+    shard.position.set(side * 0.92, 0.7 + subH / 2, idx === 0 ? 0.35 : -0.3);
+    shard.rotation.z = side * -0.24;
+    shard.rotation.x = idx === 0 ? 0.12 : -0.1;
+    group.add(shard);
+  });
+
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 5.0), mats.contactShadow);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  group.add(shadow);
+
+  group.position.set(x, 0, z);
+  return {
+    kind: 'CRYSTAL',
+    group,
+    x,
+    y: 0,
+    z,
+    halfWidth: 1.5,
+    height,
+    halfDepth: 1.4,
+    patrolAmp: 0,
+    patrolSpeed: 0,
+    patrolPhase: 0,
+    baseX: x,
+    triggered: false,
+    nearMissed: false,
+  };
+}
+
+/**
+ * Sonic Surge obstacle: twin hover-drone pods linked by a sweeping plasma tether.
+ * Weave around it laterally OR launch off a ramp to soar right over it!
+ */
+export function createDroneGateEntity(
+  mats: WorldMaterials,
+  x: number,
+  z: number,
+  patrolAmp = 3.6,
+  patrolSpeed = 1.65
+): TrackEntity {
+  const group = new THREE.Group();
+  const width = 5.4;
+
+  const spinGroup = new THREE.Group();
+  spinGroup.position.y = 1.45;
+
+  [-1, 1].forEach((side) => {
+    const pod = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), mats.steel);
+    pod.position.set(side * (width / 2), 0, 0);
+    pod.scale.set(1.0, 0.85, 1.3);
+    pod.castShadow = true;
+    spinGroup.add(pod);
+
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 6, 16), mats.hazardAmber);
+    halo.position.set(side * (width / 2), 0, 0);
+    halo.rotation.x = Math.PI / 2;
+    spinGroup.add(halo);
+  });
+
+  const beamTop = new THREE.Mesh(new THREE.BoxGeometry(width - 0.6, 0.24, 0.24), mats.hazardRed);
+  beamTop.position.y = 0.35;
+  const beamLow = new THREE.Mesh(new THREE.BoxGeometry(width - 0.6, 0.24, 0.24), mats.hazardRed);
+  beamLow.position.y = -0.35;
+  spinGroup.add(beamTop, beamLow);
+
+  group.add(spinGroup);
+
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width + 1.2, 2.4), mats.contactShadow);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  group.add(shadow);
+
+  group.position.set(x, 0, z);
+  return {
+    kind: 'DRONE_GATE',
+    group,
+    x,
+    y: 0,
+    z,
+    halfWidth: width / 2,
+    height: 2.55,
+    halfDepth: 0.75,
+    patrolAmp,
+    patrolSpeed,
+    patrolPhase: Math.random() * Math.PI * 2,
+    baseX: x,
+    triggered: false,
+    nearMissed: false,
+  };
+}
+
+/**
+ * Solar Fury obstacle: massive shifting basalt & magma piston monolith.
+ */
+export function createCrusherEntity(
+  mats: WorldMaterials,
+  x: number,
+  z: number,
+  patrolAmp = 2.6,
+  patrolPhase = 0
+): TrackEntity {
+  const group = new THREE.Group();
+  const width = 3.6;
+  const height = 7.4;
+
+  const block = new THREE.Mesh(new THREE.BoxGeometry(width, height, 2.1), mats.darkRock);
+  block.position.y = height / 2;
+  block.castShadow = true;
+  block.receiveShadow = true;
+  group.add(block);
+
+  // Glowing molten magma fissure ribs
+  [1.4, 3.3, 5.2].forEach((ry) => {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(width + 0.16, 0.26, 2.24), mats.magmaGlow);
+    rib.position.y = ry;
+    group.add(rib);
+  });
+
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(width + 0.35, 0.45, 2.4), mats.steel);
+  cap.position.y = height + 0.22;
+  group.add(cap);
+
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width + 1.4, 3.6), mats.contactShadow);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  group.add(shadow);
+
+  let railTarget: THREE.Object3D | undefined;
+  if (patrolAmp > 0.1) {
+    const railGroup = new THREE.Group();
+    const slideSpan = patrolAmp * 2 + width;
+    const railBase = new THREE.Mesh(
+      new THREE.BoxGeometry(slideSpan, 0.07, 1.75),
+      mats.steel
+    );
+    railBase.position.y = 0.035;
+    railBase.receiveShadow = true;
+    railGroup.add(railBase);
+
+    const railGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(1, slideSpan - 0.35), 0.11, 0.42),
+      mats.magmaGlow
+    );
+    railGlow.position.y = 0.06;
+    railGroup.add(railGlow);
+
+    [-1, 1].forEach((side) => {
+      const bumper = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.36, 1.95),
+        mats.hazardAmber
+      );
+      bumper.position.set(side * (slideSpan / 2), 0.18, 0);
+      railGroup.add(bumper);
+    });
+
+    group.add(railGroup);
+    railTarget = railGroup;
+  }
+
+  group.position.set(x, 0, z);
+  return {
+    kind: 'CRUSHER',
+    group,
+    x,
+    y: 0,
+    z,
+    halfWidth: width / 2,
+    height,
+    halfDepth: 1.15,
+    patrolAmp,
+    patrolSpeed: 1.85,
+    patrolPhase,
+    baseX: x,
+    triggered: false,
+    nearMissed: false,
+    railTarget,
+  };
+}
+

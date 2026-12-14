@@ -5,7 +5,14 @@ import {
   TopographyId,
   TrailId,
 } from './premium';
-import { CraftUpgrades, GameMode, LiveryId } from './types';
+import {
+  BlitzMedal,
+  CraftUpgrades,
+  GAME_MODE_SPECS,
+  GameMode,
+  getDailySpotlightMode,
+  LiveryId,
+} from './types';
 
 export interface PlayerProfile {
   uid: string;
@@ -74,7 +81,7 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Nitro Core',
     summary: 'Boosts top surge velocity & slows afterburner drain.',
     maxLevel: 5,
-    costs: [10000, 22000, 38000, 58000, 85000],
+    costs: [12000, 22000, 38000, 58000, 85000],
     statLabel: (lv) => `+${lv * 4}% surge · -${lv * 7}% drain`,
   },
   {
@@ -83,16 +90,16 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Shield Matrix',
     summary: 'Adds extra impact barrier bars & reduces hull wear per hit.',
     maxLevel: 3,
-    costs: [16000, 35000, 68000],
+    costs: [18000, 42000, 78000],
     statLabel: (lv) => `${3 + lv} max shields`,
   },
   {
     key: 'magnet',
     profileField: 'upgradeMagnet',
     name: 'Shard Magnet',
-    summary: 'Pulls nearby golden shards & shield cells toward your craft.',
+    summary: 'Pulls nearby golden shards toward your craft.',
     maxLevel: 5,
-    costs: [10000, 20000, 34000, 52000, 75000],
+    costs: [10000, 19000, 32000, 50000, 75000],
     statLabel: (lv) => (lv === 0 ? 'No pull radius' : `${(2.8 + lv * 1.45).toFixed(1)}m pull`),
   },
   {
@@ -101,7 +108,7 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     name: 'Aero Thrusters',
     summary: 'Sharper lateral carving & faster drift recovery.',
     maxLevel: 5,
-    costs: [11000, 22000, 38000, 56000, 82000],
+    costs: [12000, 22000, 36000, 55000, 80000],
     statLabel: (lv) => `+${lv * 6}% steer response`,
   },
 ];
@@ -110,13 +117,13 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
 export const HULL_CRITICAL_THRESHOLD = 25; // <= 25% grounds the aircraft until repaired
 export const HULL_DAMAGED_THRESHOLD = 65; // < 65% incurs -1 starting shield & -8% speed penalty
 export const REPAIR_PARTIAL_AMOUNT = 45; // +45% hull restored
-export const REPAIR_PARTIAL_COST_SC = 400;
+export const REPAIR_PARTIAL_COST_SC = 250;
 export const REPAIR_PARTIAL_ADS = 2; // Watch 2 rewarded ads for partial repair
-export const REPAIR_FULL_COST_SC = 800;
+export const REPAIR_FULL_COST_SC = 450;
 export const REPAIR_FULL_ADS = 3; // Watch 3 rewarded ads for full 100% overhaul
 
 // === IN-RUN EMERGENCY REVIVE & REWARDED AD PAYOUTS ===
-export const REVIVE_COST_CREDITS = 6500;
+export const REVIVE_COST_CREDITS = 2500;
 export const REVIVE_AD_COUNT = 2; // Watch 2 rewarded ads for emergency shield reboot
 export const SPONSOR_REWARD_CREDITS = 1200; // More SC when watching rewarded ads
 export const RUN_AD_MULTIPLIER = 3;
@@ -152,22 +159,7 @@ export function getEffectiveRepairCosts(profile: PlayerProfile): {
   };
 }
 
-export function getModeLockReason(mode: GameMode, profile: PlayerProfile): string | null {
-  if (mode === 'ENDLESS') return null;
-  if (mode === 'APEX_OVERDRIVE') {
-    if (hasApexElitePlane(profile)) return null;
-    return 'Exclusive to $5.99+ Premium Aircraft (Phantom Manta, Seraph Halo, or Apex Valhalla).';
-  }
-  if (profile.hasSolarPass) return null;
-  const totalUpgrades = getTotalUpgradeLevel(profile);
-  if (mode === 'SOLAR_RUSH') {
-    if (totalUpgrades >= 3 || profile.ownedPlanes.length > 1) return null;
-    return 'Unlock 3 Hangar upgrades, a new aircraft, or Solar Pass VIP to enter Solar Rush.';
-  }
-  if (mode === 'HYPER_MACH') {
-    if (totalUpgrades >= 8 || hasAnyPremiumIapPlane(profile)) return null;
-    return 'Unlock 8 Hangar upgrades, any Premium IAP aircraft ($3.99+), or Solar Pass VIP to enter Hyper Mach.';
-  }
+export function getModeLockReason(_mode: GameMode, _profile: PlayerProfile): string | null {
   return null;
 }
 
@@ -234,7 +226,18 @@ export function getYesterdayUtcKey(now = new Date()): string {
 }
 
 export function buildMissionsForDate(dateKey: string): MissionDef[] {
+  const spotlightMode = getDailySpotlightMode(dateKey);
+  const spotlightSpec = GAME_MODE_SPECS[spotlightMode];
   return [
+    {
+      id: `daily_spotlight_${spotlightMode}_${dateKey}`,
+      scope: 'DAILY',
+      title: `Daily Spotlight: ${spotlightSpec.shortLabel}`,
+      description: `Fly 1,500 m in today's featured ${spotlightSpec.shortLabel} mode (+25% SC payout).`,
+      target: 1500,
+      rewardCredits: 550,
+      getProgress: () => getDailySpotlightDistance(dateKey),
+    },
     {
       id: `daily_rings_${dateKey}`,
       scope: 'DAILY',
@@ -324,7 +327,7 @@ export const STORE_CATALOG: StoreProduct[] = [
   {
     id: 'solar_pass_vip',
     name: 'Solar Pass VIP',
-    tagline: 'Lifetime arcade upgrade, instant gold craft & mode access',
+    tagline: 'Lifetime arcade upgrade with instant gold craft & 2× SC payouts',
     priceUsd: '$4.99',
     amountCents: 499,
     credits: 12000,
@@ -335,7 +338,7 @@ export const STORE_CATALOG: StoreProduct[] = [
       '2× Solar Credits on every run forever',
       'Instant Phantom Gold livery + 100% hull restore',
       '1 Free Emergency Revive per run & -35% hull wear',
-      'Instant access to Solar Rush & Hyper Mach modes',
+      '20% SC repair discount & +65 Pilot Power Rating',
       '+12,000 bonus Solar Credits immediately',
     ],
   },
@@ -502,4 +505,121 @@ export function saveLocalProfile(profile: PlayerProfile) {
   } catch {
     // Ignore quota errors
   }
+}
+
+export interface ModeRecordEntry {
+  bestScore: number;
+  bestDistance: number;
+  bestMedal?: Exclude<BlitzMedal, null>;
+}
+
+export type ModeRecords = Record<GameMode, ModeRecordEntry>;
+
+const MODE_RECORDS_KEY = 'solar_drift_mode_records_v1';
+const SPOTLIGHT_DAILY_KEY = 'solar_drift_spotlight_daily_v1';
+const MEDAL_RANK: Record<Exclude<BlitzMedal, null>, number> = {
+  BRONZE: 1,
+  SILVER: 2,
+  GOLD: 3,
+};
+
+function defaultModeRecords(): ModeRecords {
+  return {
+    ENDLESS: { bestScore: 0, bestDistance: 0 },
+    SOLAR_RUSH: { bestScore: 0, bestDistance: 0 },
+    HYPER_MACH: { bestScore: 0, bestDistance: 0 },
+    APEX_OVERDRIVE: { bestScore: 0, bestDistance: 0 },
+  };
+}
+
+export function loadModeRecords(): ModeRecords {
+  const base = defaultModeRecords();
+  if (typeof window === 'undefined') return base;
+  try {
+    const raw = window.localStorage.getItem(MODE_RECORDS_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<ModeRecords>;
+    (Object.keys(base) as GameMode[]).forEach((mode) => {
+      const entry = parsed[mode];
+      if (entry && typeof entry === 'object') {
+        base[mode] = {
+          bestScore:
+            typeof entry.bestScore === 'number' && Number.isFinite(entry.bestScore)
+              ? Math.max(0, Math.floor(entry.bestScore))
+              : 0,
+          bestDistance:
+            typeof entry.bestDistance === 'number' && Number.isFinite(entry.bestDistance)
+              ? Math.max(0, Math.floor(entry.bestDistance))
+              : 0,
+          bestMedal:
+            entry.bestMedal === 'GOLD' || entry.bestMedal === 'SILVER' || entry.bestMedal === 'BRONZE'
+              ? entry.bestMedal
+              : undefined,
+        };
+      }
+    });
+  } catch {
+    // Ignore storage errors
+  }
+  return base;
+}
+
+export function recordModeResult(
+  mode: GameMode,
+  score: number,
+  distance: number,
+  medal: BlitzMedal = null
+): ModeRecords {
+  const records = loadModeRecords();
+  const prev = records[mode];
+  let bestMedal = prev.bestMedal;
+  if (medal && (!bestMedal || MEDAL_RANK[medal] > MEDAL_RANK[bestMedal])) {
+    bestMedal = medal;
+  }
+  records[mode] = {
+    bestScore: Math.max(prev.bestScore, Math.floor(score)),
+    bestDistance: Math.max(prev.bestDistance, Math.floor(distance)),
+    ...(bestMedal ? { bestMedal } : {}),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(MODE_RECORDS_KEY, JSON.stringify(records));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return records;
+}
+
+export function getDailySpotlightDistance(dateKey = getUtcDateKey()): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(SPOTLIGHT_DAILY_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { dateKey?: string; distance?: number };
+    if (parsed.dateKey === dateKey && typeof parsed.distance === 'number') {
+      return Math.max(0, Math.floor(parsed.distance));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 0;
+}
+
+export function addDailySpotlightDistance(
+  deltaMeters: number,
+  dateKey = getUtcDateKey()
+): number {
+  const next = getDailySpotlightDistance(dateKey) + Math.max(0, Math.floor(deltaMeters));
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        SPOTLIGHT_DAILY_KEY,
+        JSON.stringify({ dateKey, distance: next })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return next;
 }
