@@ -117,9 +117,9 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
 export const HULL_CRITICAL_THRESHOLD = 25; // <= 25% grounds the aircraft until repaired
 export const HULL_DAMAGED_THRESHOLD = 65; // < 65% incurs -1 starting shield & -8% speed penalty
 export const REPAIR_PARTIAL_AMOUNT = 45; // +45% hull restored
-export const REPAIR_PARTIAL_COST_SC = 250;
+export const REPAIR_PARTIAL_COST_SC = 400;
 export const REPAIR_PARTIAL_ADS = 2; // Watch 2 rewarded ads for partial repair
-export const REPAIR_FULL_COST_SC = 450;
+export const REPAIR_FULL_COST_SC = 800;
 export const REPAIR_FULL_ADS = 3; // Watch 3 rewarded ads for full 100% overhaul
 
 // === IN-RUN EMERGENCY REVIVE & REWARDED AD PAYOUTS ===
@@ -328,8 +328,8 @@ export const STORE_CATALOG: StoreProduct[] = [
     id: 'solar_pass_vip',
     name: 'Solar Pass VIP',
     tagline: 'Lifetime arcade upgrade with instant gold craft & 2× SC payouts',
-    priceUsd: '$4.99',
-    amountCents: 499,
+    priceUsd: '$2.99',
+    amountCents: 299,
     credits: 12000,
     grantsSolarPass: true,
     restoresHull: true,
@@ -346,16 +346,16 @@ export const STORE_CATALOG: StoreProduct[] = [
     id: 'pack_starter_15k',
     name: 'Starter Cell Pack',
     tagline: 'Jump-start your first hangar upgrades',
-    priceUsd: '$1.99',
-    amountCents: 199,
+    priceUsd: '$0.99',
+    amountCents: 99,
     credits: 15000,
   },
   {
     id: 'pack_vault_45k',
     name: 'Canyon Vault',
     tagline: 'Includes +20% bonus Solar Credits',
-    priceUsd: '$4.99',
-    amountCents: 499,
+    priceUsd: '$2.49',
+    amountCents: 249,
     credits: 45000,
     badge: 'Popular',
   },
@@ -363,8 +363,8 @@ export const STORE_CATALOG: StoreProduct[] = [
     id: 'pack_treasury_120k',
     name: 'Apex Treasury',
     tagline: 'Includes +40% bonus Solar Credits',
-    priceUsd: '$9.99',
-    amountCents: 999,
+    priceUsd: '$4.99',
+    amountCents: 499,
     credits: 120000,
   },
 ];
