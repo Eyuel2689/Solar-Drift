@@ -196,10 +196,14 @@ jobs:
               exit 1
             fi
 
-            if [ "$HAS_SP" -eq 0 ] || [ "$HAS_AL" -eq 0 ] || [ "$HAS_KP" -eq 0 ]; then
-              echo "::error::Missing signing secret(s): ANDROID_KEYSTORE_PASSWORD=$HAS_SP, ANDROID_KEY_ALIAS=$HAS_AL, ANDROID_KEY_PASSWORD=$HAS_KP. Add all 4 secrets under Settings -> Secrets and variables -> Actions -> Repository secrets."
+            if [ "$HAS_SP" -eq 0 ]; then
+              echo "::error::Missing ANDROID_KEYSTORE_PASSWORD secret under Settings -> Secrets and variables -> Actions -> Repository secrets."
               exit 1
             fi
+            if [ "$HAS_AL" -eq 0 ]; then
+              CLEAN_ALIAS="solar-drift-upload"
+            fi
+            RESOLVED_KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
 
             KEYTOOL_OUT=$(keytool -list -v \
               -keystore android/app/release.keystore \
@@ -224,7 +228,7 @@ jobs:
             echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
             echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$CLEAN_ALIAS" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
             echo "Verified uploaded keystore matches expected SHA1: $KEY_SHA1"
           fi
 
