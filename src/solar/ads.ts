@@ -31,6 +31,7 @@ export type RewardedPlacement =
   | 'LUCKY_WHEEL_SPIN'
   | 'OVERDRIVE_HEADSTART'
   | 'STORE_FUEL_DROP'
+  | 'STORE_SC_PACK'
   | 'HULL_REPAIR';
 
 export interface RewardedAdRequest {

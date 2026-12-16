@@ -432,6 +432,17 @@ async function startServer() {
     }
   });
 
+  app.get(['/privacy-policy', '/privacy-policy.html'], (_req, res) => {
+    const prodFile = path.resolve(__dirname, 'dist', 'privacy-policy.html');
+    const pubFile = path.resolve(__dirname, 'public', 'privacy-policy.html');
+    const target = isProduction && fs.existsSync(prodFile) ? prodFile : pubFile;
+    if (fs.existsSync(target)) {
+      res.sendFile(target);
+    } else {
+      res.status(404).send('Privacy Policy not found.');
+    }
+  });
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

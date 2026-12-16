@@ -10,7 +10,7 @@ import {
   Package,
   Plane,
 } from 'lucide-react';
-import { extractUpgrades, PlayerProfile, StoreProduct } from '../solar/economy';
+import { extractUpgrades, PlayerProfile } from '../solar/economy';
 import {
   computeLoadoutBonuses,
   HUD_THEME_ORDER,
@@ -20,6 +20,7 @@ import {
   PLANE_PRESETS,
   PlaneId,
   PREMIUM_BUNDLES,
+  PremiumBundle,
   TIER_BADGE_CLASSES,
   TOPOGRAPHY_ORDER,
   TOPOGRAPHY_PRESETS,
@@ -33,91 +34,79 @@ import { ItemStagePreview, StageMode } from './ItemStagePreview';
 type CatalogCategory = 'PLANES' | 'TOPOGRAPHY' | 'TRAILS' | 'HUD' | 'BUNDLES';
 
 interface PremiumCatalogPanelProps {
-  mode: 'CREDITS' | 'IAP';
+  mode: 'HANGAR' | 'STORE';
   profile: PlayerProfile;
-  checkoutBusyId: string | null;
-  onPurchaseProduct: (product: StoreProduct) => void;
   onEquipOrBuyPlane: (id: PlaneId) => void;
   onEquipOrBuyTopography: (id: TopographyId) => void;
   onEquipOrBuyTrail: (id: TrailId) => void;
   onEquipOrBuyHudTheme: (id: HudThemeId) => void;
+  onBuyBundle?: (bundle: PremiumBundle) => void;
   onOpenStore?: () => void;
 }
+
+const ELITE_TIERS = new Set(['Epic', 'Legendary', 'Mythic']);
 
 export function PremiumCatalogPanel({
   mode,
   profile,
-  checkoutBusyId,
-  onPurchaseProduct,
   onEquipOrBuyPlane,
   onEquipOrBuyTopography,
   onEquipOrBuyTrail,
   onEquipOrBuyHudTheme,
+  onBuyBundle,
   onOpenStore,
 }: PremiumCatalogPanelProps) {
-  const isCreditsMode = mode === 'CREDITS';
+  const isHangarMode = mode === 'HANGAR';
   const [category, setCategory] = useState<CatalogCategory>('PLANES');
 
   const visiblePlanes = useMemo(
     () =>
-      PLANE_ORDER.filter((id) => {
-        const spec = PLANE_PRESETS[id];
-        return isCreditsMode
-          ? spec.purchaseType !== 'IAP' || profile.ownedPlanes.includes(id)
-          : spec.purchaseType === 'IAP';
-      }),
-    [isCreditsMode, profile.ownedPlanes]
+      isHangarMode
+        ? PLANE_ORDER
+        : PLANE_ORDER.filter((id) => ELITE_TIERS.has(PLANE_PRESETS[id].tier)),
+    [isHangarMode]
   );
 
   const visibleTopographies = useMemo(
     () =>
-      TOPOGRAPHY_ORDER.filter((id) => {
-        const spec = TOPOGRAPHY_PRESETS[id];
-        return isCreditsMode
-          ? spec.purchaseType !== 'IAP' || profile.ownedTopographies.includes(id)
-          : spec.purchaseType === 'IAP';
-      }),
-    [isCreditsMode, profile.ownedTopographies]
+      isHangarMode
+        ? TOPOGRAPHY_ORDER
+        : TOPOGRAPHY_ORDER.filter((id) => ELITE_TIERS.has(TOPOGRAPHY_PRESETS[id].tier)),
+    [isHangarMode]
   );
 
   const visibleTrails = useMemo(
     () =>
-      TRAIL_ORDER.filter((id) => {
-        const spec = TRAIL_PRESETS[id];
-        return isCreditsMode
-          ? spec.purchaseType !== 'IAP' || profile.ownedTrails.includes(id)
-          : spec.purchaseType === 'IAP';
-      }),
-    [isCreditsMode, profile.ownedTrails]
+      isHangarMode
+        ? TRAIL_ORDER
+        : TRAIL_ORDER.filter((id) => ELITE_TIERS.has(TRAIL_PRESETS[id].tier)),
+    [isHangarMode]
   );
 
   const visibleHudThemes = useMemo(
     () =>
-      HUD_THEME_ORDER.filter((id) => {
-        const spec = HUD_THEME_PRESETS[id];
-        return isCreditsMode
-          ? spec.purchaseType !== 'IAP' || profile.ownedHudThemes.includes(id)
-          : spec.purchaseType === 'IAP';
-      }),
-    [isCreditsMode, profile.ownedHudThemes]
+      isHangarMode
+        ? HUD_THEME_ORDER
+        : HUD_THEME_ORDER.filter((id) => ELITE_TIERS.has(HUD_THEME_PRESETS[id].tier)),
+    [isHangarMode]
   );
 
-  // Live 3D stage selection state (defaults to first featured item in IAP or equipped in SC shop)
+  // Live 3D stage selection state
   const [previewPlane, setPreviewPlane] = useState<PlaneId>(
-    isCreditsMode ? profile.selectedPlane : visiblePlanes[0] ?? 'NEEDLE_X9'
+    isHangarMode ? profile.selectedPlane : visiblePlanes[0] ?? 'NEEDLE_X9'
   );
   const [previewTopo, setPreviewTopo] = useState<TopographyId>(
-    isCreditsMode ? profile.selectedTopography : visibleTopographies[0] ?? 'GLACIAL_FJORD'
+    isHangarMode ? profile.selectedTopography : visibleTopographies[0] ?? 'GLACIAL_FJORD'
   );
   const [previewTrail, setPreviewTrail] = useState<TrailId>(
-    isCreditsMode ? profile.selectedTrail : visibleTrails[0] ?? 'PLASMA_CRIMSON'
+    isHangarMode ? profile.selectedTrail : visibleTrails[0] ?? 'PLASMA_CRIMSON'
   );
   const [previewHud, setPreviewHud] = useState<HudThemeId>(
-    isCreditsMode ? profile.selectedHudTheme : visibleHudThemes[0] ?? 'HUD_CYBER'
+    isHangarMode ? profile.selectedHudTheme : visibleHudThemes[0] ?? 'HUD_CYBER'
   );
   const [previewBundleId, setPreviewBundleId] = useState<string>(PREMIUM_BUNDLES[0].id);
 
-  const tabs: Array<{ id: CatalogCategory; label: string; icon: typeof Plane }> = isCreditsMode
+  const tabs: Array<{ id: CatalogCategory; label: string; icon: typeof Plane }> = isHangarMode
     ? [
         { id: 'PLANES', label: '3D Planes', icon: Plane },
         { id: 'TOPOGRAPHY', label: 'Topography', icon: Mountain },
@@ -146,7 +135,7 @@ export function PremiumCatalogPanel({
         subtitle: t.summary,
         tierLabel: t.tier,
         tierClass: TIER_BADGE_CLASSES[t.tier],
-        badgeText: t.purchaseType === 'IAP' ? t.priceUsd : t.priceCredits > 0 ? `${t.priceCredits.toLocaleString()} SC` : 'Starter',
+        badgeText: t.priceCredits > 0 ? `${t.priceCredits.toLocaleString()} SC` : 'Starter',
       };
     }
     if (category === 'TRAILS') {
@@ -161,7 +150,7 @@ export function PremiumCatalogPanel({
         subtitle: tr.summary,
         tierLabel: tr.tier,
         tierClass: TIER_BADGE_CLASSES[tr.tier],
-        badgeText: tr.purchaseType === 'IAP' ? tr.priceUsd : tr.priceCredits > 0 ? `${tr.priceCredits.toLocaleString()} SC` : 'Starter',
+        badgeText: tr.priceCredits > 0 ? `${tr.priceCredits.toLocaleString()} SC` : 'Starter',
       };
     }
     if (category === 'HUD') {
@@ -176,7 +165,7 @@ export function PremiumCatalogPanel({
         subtitle: h.summary,
         tierLabel: h.tier,
         tierClass: TIER_BADGE_CLASSES[h.tier],
-        badgeText: h.purchaseType === 'IAP' ? h.priceUsd : h.priceCredits > 0 ? `${h.priceCredits.toLocaleString()} SC` : 'Starter',
+        badgeText: h.priceCredits > 0 ? `${h.priceCredits.toLocaleString()} SC` : 'Starter',
       };
     }
     if (category === 'BUNDLES') {
@@ -192,7 +181,7 @@ export function PremiumCatalogPanel({
           subtitle: b.tagline,
           tierLabel: b.badge,
           tierClass: 'text-emerald-300',
-          badgeText: b.priceUsd,
+          badgeText: `${b.priceCredits.toLocaleString()} SC`,
         };
       }
       if (b.planes && b.planes.length > 0) {
@@ -203,10 +192,10 @@ export function PremiumCatalogPanel({
           topoId: profile.selectedTopography,
           hudId: profile.selectedHudTheme,
           title: b.name,
-          subtitle: 'Featuring Apex Valhalla + all 4 other premium IAP aircraft',
+          subtitle: 'Featuring Apex Valhalla + all 4 other elite flagship aircraft',
           tierLabel: b.badge,
           tierClass: 'text-emerald-300',
-          badgeText: b.priceUsd,
+          badgeText: `${b.priceCredits.toLocaleString()} SC`,
         };
       }
       return {
@@ -219,7 +208,7 @@ export function PremiumCatalogPanel({
         subtitle: b.tagline,
         tierLabel: b.badge,
         tierClass: 'text-emerald-300',
-        badgeText: b.priceUsd,
+        badgeText: `${b.priceCredits.toLocaleString()} SC`,
       };
     }
     const p = PLANE_PRESETS[previewPlane];
@@ -233,7 +222,7 @@ export function PremiumCatalogPanel({
       subtitle: `${p.perkLabel} — ${p.summary}`,
       tierLabel: p.tier,
       tierClass: TIER_BADGE_CLASSES[p.tier],
-      badgeText: p.purchaseType === 'IAP' ? p.priceUsd : p.priceCredits > 0 ? `${p.priceCredits.toLocaleString()} SC` : 'Starter',
+      badgeText: p.priceCredits > 0 ? `${p.priceCredits.toLocaleString()} SC` : 'Starter',
     };
   }, [
     category,
@@ -296,22 +285,22 @@ export function PremiumCatalogPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-display text-base font-bold text-white">
-            {isCreditsMode ? 'Solar Credit Shop & Loadout' : 'Premium IAP Boutique'}
+            {isHangarMode ? 'Solar Credit Shop & Loadout' : 'Elite Fleet & Bundle Boutique'}
           </h3>
           <p className="text-xs text-slate-400">
-            {isCreditsMode
+            {isHangarMode
               ? 'Preview any aircraft, 3D topography landscape, plasma trail, or HUD theme live before unlocking with Solar Credits.'
-              : 'Inspect every premium aircraft & 3D landscape on the live turntable stage. Direct real-money checkout only.'}
+              : 'Inspect elite aircraft, 3D landscapes, trails, HUDs, and discounted bundles — unlock all with Solar Credits.'}
           </p>
         </div>
-        {isCreditsMode && onOpenStore && (
+        {isHangarMode && onOpenStore && (
           <button
             type="button"
             onClick={onOpenStore}
             className="inline-flex items-center gap-1.5 rounded-lg border border-yellow-400/40 bg-yellow-400/12 px-3 py-1.5 text-xs font-semibold text-yellow-200 hover:bg-yellow-400/22 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Browse Premium IAP</span>
+            <span>VIP Pass &amp; Ad Packs</span>
           </button>
         )}
       </div>
@@ -418,16 +407,6 @@ export function PremiumCatalogPanel({
             const equipped = profile.selectedPlane === id;
             const inspecting = previewPlane === id;
             const canAffordSc = profile.credits >= plane.priceCredits;
-            const busy = checkoutBusyId === plane.productId;
-            const iapProduct: StoreProduct = {
-              id: plane.productId,
-              name: plane.label,
-              tagline: plane.summary,
-              priceUsd: plane.priceUsd,
-              amountCents: plane.amountCents,
-              credits: 0,
-              planes: [id],
-            };
 
             return (
               <div
@@ -549,7 +528,7 @@ export function PremiumCatalogPanel({
                     >
                       Equip Aircraft
                     </button>
-                  ) : isCreditsMode ? (
+                  ) : (
                     <button
                       type="button"
                       disabled={!canAffordSc}
@@ -562,15 +541,6 @@ export function PremiumCatalogPanel({
                     >
                       <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Unlock · {plane.priceCredits.toLocaleString()} SC</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onPurchaseProduct(iapProduct)}
-                      className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                    >
-                      {busy ? 'Opening Checkout...' : `Buy ${plane.priceUsd}`}
                     </button>
                   )}
                 </div>
@@ -589,16 +559,6 @@ export function PremiumCatalogPanel({
             const equipped = profile.selectedTopography === id;
             const inspecting = previewTopo === id;
             const canAffordSc = profile.credits >= topo.priceCredits;
-            const busy = checkoutBusyId === topo.productId;
-            const iapProduct: StoreProduct = {
-              id: topo.productId,
-              name: `${topo.label} Topography`,
-              tagline: topo.summary,
-              priceUsd: topo.priceUsd,
-              amountCents: topo.amountCents,
-              credits: 0,
-              topographies: [id],
-            };
 
             return (
               <div
@@ -664,7 +624,7 @@ export function PremiumCatalogPanel({
                     >
                       Deploy Landscape
                     </button>
-                  ) : isCreditsMode ? (
+                  ) : (
                     <button
                       type="button"
                       disabled={!canAffordSc}
@@ -677,15 +637,6 @@ export function PremiumCatalogPanel({
                     >
                       <Coins className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Unlock · {topo.priceCredits.toLocaleString()} SC</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onPurchaseProduct(iapProduct)}
-                      className="w-full rounded-lg bg-amber-400 px-3 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                    >
-                      {busy ? 'Opening Checkout...' : `Buy ${topo.priceUsd}`}
                     </button>
                   )}
                 </div>
@@ -704,16 +655,6 @@ export function PremiumCatalogPanel({
             const equipped = profile.selectedTrail === id;
             const inspecting = previewTrail === id;
             const canAffordSc = profile.credits >= trail.priceCredits;
-            const busy = checkoutBusyId === trail.productId;
-            const iapProduct: StoreProduct = {
-              id: trail.productId,
-              name: `${trail.label} Trail`,
-              tagline: trail.summary,
-              priceUsd: trail.priceUsd,
-              amountCents: trail.amountCents,
-              credits: 0,
-              trails: [id],
-            };
 
             return (
               <div
@@ -760,7 +701,7 @@ export function PremiumCatalogPanel({
                     >
                       Equip Trail
                     </button>
-                  ) : isCreditsMode ? (
+                  ) : (
                     <button
                       type="button"
                       disabled={!canAffordSc}
@@ -773,15 +714,6 @@ export function PremiumCatalogPanel({
                     >
                       <Coins className="h-3 w-3" aria-hidden="true" />
                       <span>{trail.priceCredits.toLocaleString()} SC</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onPurchaseProduct(iapProduct)}
-                      className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                    >
-                      {busy ? 'Opening...' : `Buy ${trail.priceUsd}`}
                     </button>
                   )}
                 </div>
@@ -800,16 +732,6 @@ export function PremiumCatalogPanel({
             const equipped = profile.selectedHudTheme === id;
             const inspecting = previewHud === id;
             const canAffordSc = profile.credits >= theme.priceCredits;
-            const busy = checkoutBusyId === theme.productId;
-            const iapProduct: StoreProduct = {
-              id: theme.productId,
-              name: `${theme.label} HUD Theme`,
-              tagline: theme.summary,
-              priceUsd: theme.priceUsd,
-              amountCents: theme.amountCents,
-              credits: 0,
-              hudThemes: [id],
-            };
 
             return (
               <div
@@ -870,7 +792,7 @@ export function PremiumCatalogPanel({
                     >
                       Apply Theme
                     </button>
-                  ) : isCreditsMode ? (
+                  ) : (
                     <button
                       type="button"
                       disabled={!canAffordSc}
@@ -884,15 +806,6 @@ export function PremiumCatalogPanel({
                       <Coins className="h-3 w-3" aria-hidden="true" />
                       <span>{theme.priceCredits.toLocaleString()} SC</span>
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onPurchaseProduct(iapProduct)}
-                      className="w-full rounded-lg bg-amber-400 py-1.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                    >
-                      {busy ? 'Opening...' : `Buy ${theme.priceUsd}`}
-                    </button>
                   )}
                 </div>
               </div>
@@ -901,31 +814,18 @@ export function PremiumCatalogPanel({
         </div>
       )}
 
-      {/* === VALUE BUNDLES (IAP ONLY) === */}
-      {!isCreditsMode && category === 'BUNDLES' && (
+      {/* === VALUE BUNDLES (SOLAR CREDITS) === */}
+      {!isHangarMode && category === 'BUNDLES' && (
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {PREMIUM_BUNDLES.map((bundle) => {
-            const busy = checkoutBusyId === bundle.id;
             const inspecting = previewBundleId === bundle.id;
+            const canAffordSc = profile.credits >= bundle.priceCredits;
             const allOwned =
               !bundle.restoresHull &&
               (bundle.planes?.every((p) => profile.ownedPlanes.includes(p)) ?? true) &&
               (bundle.topographies?.every((t) => profile.ownedTopographies.includes(t)) ?? true) &&
               (bundle.trails?.every((t) => profile.ownedTrails.includes(t)) ?? true) &&
               (bundle.hudThemes?.every((h) => profile.ownedHudThemes.includes(h)) ?? true);
-            const iapProduct: StoreProduct = {
-              id: bundle.id,
-              name: bundle.name,
-              tagline: bundle.tagline,
-              priceUsd: bundle.priceUsd,
-              amountCents: bundle.amountCents,
-              credits: bundle.credits,
-              restoresHull: bundle.restoresHull,
-              planes: bundle.planes,
-              topographies: bundle.topographies,
-              trails: bundle.trails,
-              hudThemes: bundle.hudThemes,
-            };
 
             return (
               <div
@@ -940,8 +840,8 @@ export function PremiumCatalogPanel({
                     <span className="font-mono text-[11px] font-bold text-emerald-300">
                       {bundle.badge}
                     </span>
-                    <span className="font-mono text-lg font-bold text-white tabular-nums">
-                      {bundle.priceUsd}
+                    <span className="font-mono text-base font-bold text-amber-300 tabular-nums">
+                      {bundle.priceCredits.toLocaleString()} SC
                     </span>
                   </div>
                   <h4 className="mt-1 font-display text-base font-bold text-white">
@@ -971,15 +871,16 @@ export function PremiumCatalogPanel({
                   ) : (
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => onPurchaseProduct(iapProduct)}
-                      className="w-full rounded-lg bg-amber-400 py-2.5 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      disabled={!canAffordSc}
+                      onClick={() => onBuyBundle?.(bundle)}
+                      className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 font-mono text-xs font-bold tabular-nums whitespace-nowrap ${
+                        canAffordSc
+                          ? 'bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer'
+                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
                     >
-                      {busy
-                        ? 'Starting Checkout...'
-                        : bundle.restoresHull
-                          ? `Buy Instant Overhaul · ${bundle.priceUsd}`
-                          : `Buy Bundle · ${bundle.priceUsd}`}
+                      <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Unlock Bundle · {bundle.priceCredits.toLocaleString()} SC</span>
                     </button>
                   )}
                 </div>

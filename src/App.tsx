@@ -34,6 +34,7 @@ import {
 } from './solar/ads';
 import {
   addDailySpotlightDistance,
+  AdPackProgress,
   buildMissionsForDate,
   DAILY_STREAK_REWARDS,
   extractUpgrades,
@@ -42,6 +43,7 @@ import {
   getUtcDateKey,
   getYesterdayUtcKey,
   HULL_CRITICAL_THRESHOLD,
+  loadAdPackProgress,
   loadLocalProfile,
   loadModeRecords,
   ModeRecords,
@@ -54,19 +56,15 @@ import {
   REVIVE_AD_COUNT,
   REVIVE_COST_CREDITS,
   RUN_AD_MULTIPLIER,
+  saveAdPackProgress,
   saveLocalProfile,
+  SOLAR_PASS_COST_SC,
   SPONSOR_REWARD_CREDITS,
-  STORE_CATALOG,
   StoreProduct,
   UPGRADE_SPECS,
   UpgradeKey,
 } from './solar/economy';
 import { SolarDriftEngine } from './solar/engine';
-import {
-  applyRestoredProductIds,
-  rememberEntitlementSku,
-  restoreGooglePlayPurchases,
-} from './solar/billing';
 import {
   loadOrCreateCloudProfile,
   recordCloudPurchase,
@@ -78,6 +76,7 @@ import {
   HudThemeId,
   PLANE_PRESETS,
   PlaneId,
+  PremiumBundle,
   TOPOGRAPHY_PRESETS,
   TopographyId,
   TRAIL_PRESETS,
@@ -148,7 +147,6 @@ const TONE_CLASSES: Record<CalloutEvent['tone'], string> = {
   rose: 'text-rose-400',
 };
 
-const REDEEMED_SESSIONS_KEY = 'solar_drift_redeemed_sessions_v1';
 const WHEEL_DATE_KEY = 'solar_drift_wheel_date_v1';
 
 function formatCountdown(seconds: number): string {
@@ -174,28 +172,6 @@ function saveLastWheelDate(dateKey: string) {
   }
 }
 
-function hasRedeemedSession(sessionId: string): boolean {
-  try {
-    const raw = window.localStorage.getItem(REDEEMED_SESSIONS_KEY);
-    if (!raw) return false;
-    const list = JSON.parse(raw) as string[];
-    return Array.isArray(list) && list.includes(sessionId);
-  } catch {
-    return false;
-  }
-}
-
-function markSessionRedeemed(sessionId: string) {
-  try {
-    const raw = window.localStorage.getItem(REDEEMED_SESSIONS_KEY);
-    const prev = raw ? (JSON.parse(raw) as string[]) : [];
-    const next = Array.from(new Set([...prev, sessionId])).slice(-25);
-    window.localStorage.setItem(REDEEMED_SESSIONS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SolarDriftEngine | null>(null);
@@ -206,12 +182,13 @@ export default function App() {
   const [sfxMuted, setSfxMuted] = useState<boolean>(false);
   const [musicMuted, setMusicMuted] = useState<boolean>(false);
 
-  // Pilot progression, cloud sync & restore state
+  // Pilot progression & cloud sync state
   const [user, setUser] = useState<User | null>(null);
-  const [restoreBusy, setRestoreBusy] = useState<boolean>(false);
   const [profile, setProfile] = useState<PlayerProfile>(() => loadLocalProfile());
+  const [adPackProgress, setAdPackProgress] = useState<AdPackProgress>(() => loadAdPackProgress());
   const [modeRecords, setModeRecords] = useState<ModeRecords>(() => loadModeRecords());
   const profileRef = useRef<PlayerProfile>(profile);
+  const adPackProgressRef = useRef<AdPackProgress>(adPackProgress);
   const userRef = useRef<User | null>(null);
 
   // Pilot Hub modal & repair/revive state
@@ -219,7 +196,6 @@ export default function App() {
   const [groundedPromptOpen, setGroundedPromptOpen] = useState<boolean>(false);
   const [reviveAdsWatched, setReviveAdsWatched] = useState<number>(0);
   const [lastHullDamage, setLastHullDamage] = useState<number | null>(null);
-  const [checkoutBusyId, setCheckoutBusyId] = useState<string | null>(null);
   const [hubNotice, setHubNotice] = useState<string | null>(null);
   const [lastSettledCredits, setLastSettledCredits] = useState<number | null>(null);
   const [runDoubled, setRunDoubled] = useState<boolean>(false);
@@ -412,137 +388,6 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Handle Stripe redirect verification on return
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const sessionId = params.get('checkout_session_id');
-    const canceled = params.get('checkout_canceled');
-
-    if (canceled === '1') {
-      setHubTab('STORE');
-      showNotice('Checkout was canceled. No charge was made.');
-      window.history.replaceState({}, '', window.location.pathname);
-      return;
-    }
-
-    if (sessionId && !hasRedeemedSession(sessionId)) {
-      window.history.replaceState({}, '', window.location.pathname);
-      void fetch('/api/checkout/verify-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId }),
-      })
-        .then((r) => r.json())
-        .then(
-          (res: {
-            verified?: boolean;
-            sessionId?: string;
-            product?: {
-              id: string;
-              name: string;
-              credits: number;
-              amountCents: number;
-              grantsSolarPass: boolean;
-              restoresHull?: boolean;
-              planes?: PlaneId[];
-              topographies?: TopographyId[];
-              trails?: TrailId[];
-              hudThemes?: HudThemeId[];
-            };
-          }) => {
-            if (!res.verified || !res.product) return;
-            markSessionRedeemed(sessionId);
-            const cur = profileRef.current;
-            const p = res.product;
-            const nextOwnedLiveries = p.grantsSolarPass
-              ? (Array.from(new Set([...cur.ownedLiveries, 'PHANTOM_GOLD'])) as LiveryId[])
-              : cur.ownedLiveries;
-            const nextOwnedPlanes = p.planes?.length
-              ? (Array.from(new Set([...cur.ownedPlanes, ...p.planes])) as PlaneId[])
-              : cur.ownedPlanes;
-            const nextOwnedTopos = p.topographies?.length
-              ? (Array.from(new Set([...cur.ownedTopographies, ...p.topographies])) as TopographyId[])
-              : cur.ownedTopographies;
-            const nextOwnedTrails = p.trails?.length
-              ? (Array.from(new Set([...cur.ownedTrails, ...p.trails])) as TrailId[])
-              : cur.ownedTrails;
-            const nextOwnedHud = p.hudThemes?.length
-              ? (Array.from(new Set([...cur.ownedHudThemes, ...p.hudThemes])) as HudThemeId[])
-              : cur.ownedHudThemes;
-
-            const nextSelectedPlane =
-              p.planes && p.planes.length === 1 ? p.planes[0] : cur.selectedPlane;
-            const nextSelectedTopo =
-              p.topographies && p.topographies.length === 1
-                ? p.topographies[0]
-                : cur.selectedTopography;
-            const nextSelectedTrail =
-              p.trails && p.trails.length === 1 ? p.trails[0] : cur.selectedTrail;
-            const nextSelectedHud =
-              p.hudThemes && p.hudThemes.length === 1 ? p.hudThemes[0] : cur.selectedHudTheme;
-
-            const updated: PlayerProfile = {
-              ...cur,
-              credits: cur.credits + p.credits,
-              totalCreditsEarned: cur.totalCreditsEarned + p.credits,
-              hasSolarPass: cur.hasSolarPass || p.grantsSolarPass,
-              hullIntegrity: p.restoresHull ? 100 : cur.hullIntegrity,
-              repairAdsProgress: p.restoresHull ? 0 : cur.repairAdsProgress,
-              ownedLiveries: nextOwnedLiveries,
-              selectedLivery: p.grantsSolarPass ? 'PHANTOM_GOLD' : cur.selectedLivery,
-              ownedPlanes: nextOwnedPlanes,
-              selectedPlane: nextSelectedPlane,
-              ownedTopographies: nextOwnedTopos,
-              selectedTopography: nextSelectedTopo,
-              ownedTrails: nextOwnedTrails,
-              selectedTrail: nextSelectedTrail,
-              ownedHudThemes: nextOwnedHud,
-              selectedHudTheme: nextSelectedHud,
-            };
-            persistProfile(updated);
-            if (p.restoresHull) setGroundedPromptOpen(false);
-            if (
-              !p.restoresHull &&
-              (p.grantsSolarPass ||
-                p.planes?.length ||
-                p.topographies?.length ||
-                p.trails?.length ||
-                p.hudThemes?.length)
-            ) {
-              rememberEntitlementSku(p.id);
-            } else if (p.grantsSolarPass) {
-              rememberEntitlementSku(p.id);
-            }
-            if (p.grantsSolarPass) engineRef.current?.setLivery('PHANTOM_GOLD');
-            if (nextSelectedPlane !== cur.selectedPlane) {
-              engineRef.current?.setPlane(nextSelectedPlane);
-            }
-            if (nextSelectedTopo !== cur.selectedTopography) {
-              engineRef.current?.setTopography(nextSelectedTopo);
-            }
-            if (nextSelectedTrail !== cur.selectedTrail) {
-              engineRef.current?.setTrail(nextSelectedTrail);
-            }
-            if (nextSelectedHud !== cur.selectedHudTheme) {
-              engineRef.current?.setHudTheme(nextSelectedHud);
-            }
-            if (userRef.current) {
-              void recordCloudPurchase({
-                productId: p.id,
-                mode: 'stripe',
-                creditsGranted: p.credits,
-                amountCents: p.amountCents,
-                sessionId,
-              }).catch(() => {});
-            }
-            setHubTab('STORE');
-            showNotice(`Payment confirmed! Unlocked ${p.name}.`);
-          }
-        )
-        .catch(() => {});
-    }
-  }, [persistProfile, showNotice]);
-
   // Unified Google AdMob rewarded ad trigger (shows Loading until native ad loads, web fallback in browser)
   const triggerRewardedAd = useCallback(
     async (request: RewardedAdRequest, onReward: () => void) => {
@@ -579,32 +424,6 @@ export default function App() {
   );
 
   // Handlers
-  const handleRestorePurchases = async () => {
-    if (restoreBusy) return;
-    setRestoreBusy(true);
-    try {
-      const result = await restoreGooglePlayPurchases();
-      if (result.status === 'restored' && result.productIds.length > 0) {
-        const { profile: restoredProfile, newlyUnlockedCount } = applyRestoredProductIds(
-          profileRef.current,
-          result.productIds
-        );
-        persistProfile(restoredProfile);
-        if (newlyUnlockedCount > 0) {
-          engineRef.current?.audio.playShieldRepair();
-          showNotice(
-            `Restored ${newlyUnlockedCount} Google Play purchase${newlyUnlockedCount === 1 ? '' : 's'}!`
-          );
-        } else {
-          showNotice('All Google Play purchases are already unlocked on this device.');
-        }
-      } else {
-        showNotice(result.message);
-      }
-    } finally {
-      setRestoreBusy(false);
-    }
-  };
 
 
   const handleBuyUpgrade = (key: UpgradeKey) => {
@@ -707,11 +526,6 @@ export default function App() {
       showNotice(`Equipped ${spec.label} aircraft.`);
       return;
     }
-    if (spec.purchaseType === 'IAP') {
-      setHubTab('STORE');
-      showNotice(`${spec.label} is a Premium IAP item available in Store & Pass.`);
-      return;
-    }
     if (cur.credits < spec.priceCredits) {
       showNotice(`Need ${(spec.priceCredits - cur.credits).toLocaleString()} more SC for ${spec.label}.`);
       return;
@@ -734,11 +548,6 @@ export default function App() {
       persistProfile({ ...cur, selectedTopography: id });
       engineRef.current?.setTopography(id);
       showNotice(`Deployed ${spec.label} 3D landscape.`);
-      return;
-    }
-    if (spec.purchaseType === 'IAP') {
-      setHubTab('STORE');
-      showNotice(`${spec.label} is a Premium IAP landscape available in Store & Pass.`);
       return;
     }
     if (cur.credits < spec.priceCredits) {
@@ -851,11 +660,6 @@ export default function App() {
       showNotice(`Equipped ${spec.label} plasma trail.`);
       return;
     }
-    if (spec.purchaseType === 'IAP') {
-      setHubTab('STORE');
-      showNotice(`${spec.label} is a Premium IAP trail available in Store & Pass.`);
-      return;
-    }
     if (cur.credits < spec.priceCredits) {
       showNotice(`Need ${(spec.priceCredits - cur.credits).toLocaleString()} more SC for ${spec.label}.`);
       return;
@@ -880,11 +684,6 @@ export default function App() {
       showNotice(`Applied ${spec.label} HUD avionics (${spec.perkLabel}).`);
       return;
     }
-    if (spec.purchaseType === 'IAP') {
-      setHubTab('STORE');
-      showNotice(`${spec.label} is a Premium IAP HUD theme available in Store & Pass.`);
-      return;
-    }
     if (cur.credits < spec.priceCredits) {
       showNotice(`Need ${(spec.priceCredits - cur.credits).toLocaleString()} more SC for ${spec.label}.`);
       return;
@@ -900,40 +699,148 @@ export default function App() {
     showNotice(`Unlocked & applied ${spec.label} HUD theme!`);
   };
 
-  const handlePurchaseProduct = async (product: StoreProduct) => {
-    setCheckoutBusyId(product.id);
-    try {
-      const resp = await fetch('/api/checkout/create-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          productId: product.id,
-          uid: userRef.current?.uid || 'guest',
-        }),
-      });
-      const data = (await resp.json()) as {
-        configured?: boolean;
-        url?: string;
-        message?: string;
-        error?: string;
-      };
-
-      if (data.configured && data.url) {
-        window.location.assign(data.url);
-        return;
-      }
-
+  const handleBuySolarPass = () => {
+    const cur = profileRef.current;
+    if (cur.hasSolarPass) return;
+    if (cur.credits < SOLAR_PASS_COST_SC) {
       showNotice(
-        data.error ||
-          data.message ||
-          'Live payment checkout is temporarily unavailable. Please try again shortly.'
+        `Need ${(SOLAR_PASS_COST_SC - cur.credits).toLocaleString()} more SC for Solar Pass VIP.`
       );
-    } catch {
-      showNotice('Could not reach the payment checkout service. Please check your connection.');
-    } finally {
-      setCheckoutBusyId(null);
+      return;
     }
+    const updated: PlayerProfile = {
+      ...cur,
+      credits: cur.credits - SOLAR_PASS_COST_SC,
+      hasSolarPass: true,
+      hullIntegrity: 100,
+      repairAdsProgress: 0,
+      ownedLiveries: Array.from(new Set([...cur.ownedLiveries, 'PHANTOM_GOLD'])) as LiveryId[],
+      selectedLivery: 'PHANTOM_GOLD',
+    };
+    persistProfile(updated);
+    setGroundedPromptOpen(false);
+    engineRef.current?.setLivery('PHANTOM_GOLD');
+    engineRef.current?.audio.playShieldRepair();
+    showNotice('Solar Pass VIP unlocked! 2× SC payouts, Phantom Gold livery & 100% hull active.');
   };
+
+  const handleBuyBundle = (bundle: PremiumBundle) => {
+    const cur = profileRef.current;
+    if (cur.credits < bundle.priceCredits) {
+      showNotice(
+        `Need ${(bundle.priceCredits - cur.credits).toLocaleString()} more SC for ${bundle.name}.`
+      );
+      return;
+    }
+    const nextPlanes = bundle.planes?.length
+      ? (Array.from(new Set([...cur.ownedPlanes, ...bundle.planes])) as PlaneId[])
+      : cur.ownedPlanes;
+    const nextTopos = bundle.topographies?.length
+      ? (Array.from(new Set([...cur.ownedTopographies, ...bundle.topographies])) as TopographyId[])
+      : cur.ownedTopographies;
+    const nextTrails = bundle.trails?.length
+      ? (Array.from(new Set([...cur.ownedTrails, ...bundle.trails])) as TrailId[])
+      : cur.ownedTrails;
+    const nextHud = bundle.hudThemes?.length
+      ? (Array.from(new Set([...cur.ownedHudThemes, ...bundle.hudThemes])) as HudThemeId[])
+      : cur.ownedHudThemes;
+
+    const selectedPlane = bundle.planes?.length
+      ? bundle.planes[bundle.planes.length - 1]
+      : cur.selectedPlane;
+    const selectedTopography = bundle.topographies?.length
+      ? bundle.topographies[bundle.topographies.length - 1]
+      : cur.selectedTopography;
+    const selectedTrail = bundle.trails?.length
+      ? bundle.trails[bundle.trails.length - 1]
+      : cur.selectedTrail;
+    const selectedHudTheme = bundle.hudThemes?.length
+      ? bundle.hudThemes[bundle.hudThemes.length - 1]
+      : cur.selectedHudTheme;
+
+    const updated: PlayerProfile = {
+      ...cur,
+      credits: cur.credits - bundle.priceCredits + bundle.credits,
+      totalCreditsEarned: cur.totalCreditsEarned + bundle.credits,
+      ownedPlanes: nextPlanes,
+      selectedPlane,
+      ownedTopographies: nextTopos,
+      selectedTopography,
+      ownedTrails: nextTrails,
+      selectedTrail,
+      ownedHudThemes: nextHud,
+      selectedHudTheme,
+    };
+    persistProfile(updated);
+    if (selectedPlane !== cur.selectedPlane) engineRef.current?.setPlane(selectedPlane);
+    if (selectedTopography !== cur.selectedTopography) {
+      engineRef.current?.setTopography(selectedTopography);
+    }
+    if (selectedTrail !== cur.selectedTrail) engineRef.current?.setTrail(selectedTrail);
+    if (selectedHudTheme !== cur.selectedHudTheme) engineRef.current?.setHudTheme(selectedHudTheme);
+    engineRef.current?.audio.playShieldRepair();
+    showNotice(
+      `Unlocked ${bundle.name}${bundle.credits > 0 ? ` (+${bundle.credits.toLocaleString()} bonus SC)` : ''}!`
+    );
+  };
+
+  const handleWatchScPackAd = useCallback(
+    (pack: StoreProduct) => {
+      const required = pack.adsRequired ?? 5;
+      const currentWatched = adPackProgressRef.current[pack.id] ?? 0;
+      const nextStep = Math.min(required, currentWatched + 1);
+      void triggerRewardedAd(
+        {
+          placement: 'STORE_SC_PACK',
+          title: `${pack.name} (${nextStep}/${required})`,
+          rewardSummary:
+            nextStep >= required
+              ? `Unlocks +${pack.credits.toLocaleString()} Solar Credits!`
+              : `Vault charge ${nextStep} of ${required} for ${pack.credits.toLocaleString()} SC`,
+          durationSec: 5,
+        },
+        () => {
+          const latestMap = { ...adPackProgressRef.current };
+          const watched = (latestMap[pack.id] ?? 0) + 1;
+          if (watched >= required) {
+            latestMap[pack.id] = 0;
+            adPackProgressRef.current = latestMap;
+            setAdPackProgress(latestMap);
+            saveAdPackProgress(latestMap);
+
+            const cur = profileRef.current;
+            persistProfile({
+              ...cur,
+              credits: cur.credits + pack.credits,
+              totalCreditsEarned: cur.totalCreditsEarned + pack.credits,
+            });
+            engineRef.current?.audio.playShieldRepair();
+            if (userRef.current) {
+              void recordCloudPurchase({
+                productId: pack.id,
+                mode: 'rewarded',
+                creditsGranted: pack.credits,
+                amountCents: 0,
+                sessionId: `adpack_${pack.id}_${Date.now()}`,
+              }).catch(() => {});
+            }
+            showNotice(`${pack.name} claimed! +${pack.credits.toLocaleString()} SC added.`);
+          } else {
+            latestMap[pack.id] = watched;
+            adPackProgressRef.current = latestMap;
+            setAdPackProgress(latestMap);
+            saveAdPackProgress(latestMap);
+            engineRef.current?.audio.playRing(4);
+            const remaining = required - watched;
+            showNotice(
+              `${pack.name}: ${watched}/${required} ads watched. Watch ${remaining} more for +${pack.credits.toLocaleString()} SC!`
+            );
+          }
+        }
+      );
+    },
+    [persistProfile, showNotice, triggerRewardedAd]
+  );
 
   const handleClaimSponsorReward = useCallback(() => {
     const cur = profileRef.current;
@@ -1277,7 +1184,7 @@ export default function App() {
       {isTitle && !hud.webglError && (
         <>
           <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-3 p-3 sm:p-6">
-            {/* Compact Full-Width Top Status Bar (Wallet, Hull Integrity & Restore Purchases) */}
+            {/* Compact Full-Width Top Status Bar (Wallet & Hull Integrity) */}
             <div className="pointer-events-auto mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-xl border border-white/15 bg-[#12151f]/90 px-2.5 py-2 shadow-lg sm:px-3.5">
               <div className="flex min-w-0 items-center gap-2 sm:gap-3">
                 <button
@@ -1310,16 +1217,11 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={handleRestorePurchases}
-                disabled={restoreBusy}
-                title="Restore previous purchases from Google Play"
-                className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/8 px-2 py-1 text-[11px] font-semibold text-white hover:bg-white/15 hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
+                onClick={() => setHubTab('STORE')}
+                className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/8 px-2 py-1 text-[11px] font-semibold text-teal-200 hover:bg-white/15 hover:text-amber-300 whitespace-nowrap shrink-0 cursor-pointer sm:gap-1.5 sm:px-2.5 sm:text-xs"
               >
-                <RotateCcw
-                  className={`h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5 ${restoreBusy ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{restoreBusy ? 'Restoring...' : 'Restore Purchases'}</span>
+                <ShoppingBag className="h-3 w-3 text-amber-300 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                <span>Ad SC Vaults</span>
               </button>
             </div>
 
@@ -2159,8 +2061,7 @@ export default function App() {
           onTabChange={setHubTab}
           onClose={() => setHubTab(null)}
           profile={profile}
-          restoreBusy={restoreBusy}
-          onRestorePurchases={handleRestorePurchases}
+          adPackProgress={adPackProgress}
           onBuyUpgrade={handleBuyUpgrade}
           onSelectOrBuyLivery={handleSelectOrBuyLivery}
           onEquipOrBuyPlane={handleEquipOrBuyPlane}
@@ -2171,8 +2072,9 @@ export default function App() {
           onWatchRepairAd={handleWatchRepairAd}
           onClaimMission={handleClaimMission}
           onClaimDailyStreak={handleClaimDailyStreak}
-          checkoutBusyId={checkoutBusyId}
-          onPurchaseProduct={handlePurchaseProduct}
+          onBuySolarPass={handleBuySolarPass}
+          onBuyBundle={handleBuyBundle}
+          onWatchScPackAd={handleWatchScPackAd}
           onRequestStoreAd={handleRequestStoreAd}
           canFreeWheelSpin={canFreeWheelSpin}
           wheelAdSpinToken={wheelAdSpinToken}

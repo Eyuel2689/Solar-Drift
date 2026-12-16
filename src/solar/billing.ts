@@ -79,16 +79,16 @@ export function getAllNonConsumableSkus(): string[] {
     if (!b.restoresHull) skus.add(b.id);
   }
   for (const id of PLANE_ORDER) {
-    if (PLANE_PRESETS[id].purchaseType === 'IAP') skus.add(PLANE_PRESETS[id].productId);
+    if (PLANE_PRESETS[id].productId) skus.add(PLANE_PRESETS[id].productId);
   }
   for (const id of TOPOGRAPHY_ORDER) {
-    if (TOPOGRAPHY_PRESETS[id].purchaseType === 'IAP') skus.add(TOPOGRAPHY_PRESETS[id].productId);
+    if (TOPOGRAPHY_PRESETS[id].productId) skus.add(TOPOGRAPHY_PRESETS[id].productId);
   }
   for (const id of TRAIL_ORDER) {
-    if (TRAIL_PRESETS[id].purchaseType === 'IAP') skus.add(TRAIL_PRESETS[id].productId);
+    if (TRAIL_PRESETS[id].productId) skus.add(TRAIL_PRESETS[id].productId);
   }
   for (const id of HUD_THEME_ORDER) {
-    if (HUD_THEME_PRESETS[id].purchaseType === 'IAP') skus.add(HUD_THEME_PRESETS[id].productId);
+    if (HUD_THEME_PRESETS[id].productId) skus.add(HUD_THEME_PRESETS[id].productId);
   }
   return Array.from(skus);
 }

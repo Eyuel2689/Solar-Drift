@@ -6,7 +6,6 @@ import {
   Gift,
   Lock,
   Play,
-  RotateCcw,
   ShieldAlert,
   ShoppingBag,
   Sparkles,
@@ -15,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AdPackProgress,
   buildMissionsForDate,
   DAILY_STREAK_REWARDS,
   getEffectiveRepairCosts,
@@ -24,6 +24,7 @@ import {
   REPAIR_FULL_ADS,
   REPAIR_PARTIAL_ADS,
   REPAIR_PARTIAL_AMOUNT,
+  SOLAR_PASS_COST_SC,
   SPONSOR_REWARD_CREDITS,
   STORE_CATALOG,
   StoreProduct,
@@ -35,6 +36,7 @@ import {
   HudThemeId,
   PLANE_PRESETS,
   PlaneId,
+  PremiumBundle,
   TOPOGRAPHY_PRESETS,
   TopographyId,
   TRAIL_PRESETS,
@@ -51,8 +53,7 @@ interface GameHubModalProps {
   onTabChange: (tab: HubTab) => void;
   onClose: () => void;
   profile: PlayerProfile;
-  restoreBusy: boolean;
-  onRestorePurchases: () => void;
+  adPackProgress: AdPackProgress;
   onBuyUpgrade: (key: UpgradeKey) => void;
   onSelectOrBuyLivery: (id: LiveryId) => void;
   onEquipOrBuyPlane: (id: PlaneId) => void;
@@ -63,8 +64,9 @@ interface GameHubModalProps {
   onWatchRepairAd: (targetTier: 'PARTIAL' | 'FULL') => void;
   onClaimMission: (missionId: string, reward: number) => void;
   onClaimDailyStreak: () => void;
-  checkoutBusyId: string | null;
-  onPurchaseProduct: (product: StoreProduct) => void;
+  onBuySolarPass: () => void;
+  onBuyBundle: (bundle: PremiumBundle) => void;
+  onWatchScPackAd: (pack: StoreProduct) => void;
   onRequestStoreAd: () => void;
   canFreeWheelSpin: boolean;
   wheelAdSpinToken: number;
@@ -78,8 +80,7 @@ export function GameHubModal({
   onTabChange,
   onClose,
   profile,
-  restoreBusy,
-  onRestorePurchases,
+  adPackProgress,
   onBuyUpgrade,
   onSelectOrBuyLivery,
   onEquipOrBuyPlane,
@@ -90,8 +91,9 @@ export function GameHubModal({
   onWatchRepairAd,
   onClaimMission,
   onClaimDailyStreak,
-  checkoutBusyId,
-  onPurchaseProduct,
+  onBuySolarPass,
+  onBuyBundle,
+  onWatchScPackAd,
   onRequestStoreAd,
   canFreeWheelSpin,
   wheelAdSpinToken,
@@ -140,19 +142,6 @@ export function GameHubModal({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={onRestorePurchases}
-              disabled={restoreBusy}
-              title="Restore previous non-consumable purchases from Google Play"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/8 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/16 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 sm:px-3 sm:text-xs"
-            >
-              <RotateCcw
-                className={`h-3.5 w-3.5 text-amber-300 ${restoreBusy ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{restoreBusy ? 'Restoring...' : 'Restore Purchases'}</span>
-            </button>
             <button
               type="button"
               onClick={onClose}
@@ -268,12 +257,12 @@ export function GameHubModal({
                     onClick={() => onTabChange('STORE')}
                     className="rounded-lg border border-amber-400/40 bg-amber-400/12 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/22 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Premium IAP Store
+                    VIP Pass &amp; Ad Packs
                   </button>
                 </div>
               </div>
 
-              {/* === AIRCRAFT REPAIR BAY (Expensive SC OR Watch 2 / 3 Rewarded Ads OR $0.99 Instant Kit) === */}
+              {/* === AIRCRAFT REPAIR BAY (SC OR Watch 2 / 3 Rewarded Ads) === */}
               <div
                 className={`rounded-2xl border p-4 sm:p-5 ${
                   hullCond.status === 'CRITICAL'
@@ -575,10 +564,8 @@ export function GameHubModal({
               {/* Game-Currency 3D Shop: Planes, Topography Landscapes, Trails & HUD Themes */}
               <div className="border-t border-white/10 pt-5">
                 <PremiumCatalogPanel
-                  mode="CREDITS"
+                  mode="HANGAR"
                   profile={profile}
-                  checkoutBusyId={checkoutBusyId}
-                  onPurchaseProduct={onPurchaseProduct}
                   onEquipOrBuyPlane={onEquipOrBuyPlane}
                   onEquipOrBuyTopography={onEquipOrBuyTopography}
                   onEquipOrBuyTrail={onEquipOrBuyTrail}
@@ -729,13 +716,14 @@ export function GameHubModal({
             />
           )}
 
-          {/* === STORE & PASS TAB (Direct Real-Money IAP Only — No Test Unlocks, No AdMob IDs) === */}
+          {/* === STORE & PASS TAB (SC Unlocks + Ad-Earned SC Packs) === */}
           {tab === 'STORE' && (
             <div className="space-y-6">
               {/* Featured Solar Pass VIP */}
               {STORE_CATALOG.filter((p) => p.grantsSolarPass).map((pass) => {
                 const owned = profile.hasSolarPass;
-                const busy = checkoutBusyId === pass.id;
+                const passPrice = pass.priceCredits ?? SOLAR_PASS_COST_SC;
+                const canAfford = profile.credits >= passPrice;
                 return (
                   <div
                     key={pass.id}
@@ -765,8 +753,9 @@ export function GameHubModal({
                       </div>
 
                       <div className="flex flex-col items-end gap-2">
-                        <div className="font-mono text-2xl font-bold text-white tabular-nums">
-                          {pass.priceUsd}
+                        <div className="flex items-center gap-1.5 font-mono text-xl font-bold text-amber-300 tabular-nums">
+                          <Coins className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                          <span>{passPrice.toLocaleString()} SC</span>
                         </div>
                         {owned ? (
                           <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-300 whitespace-nowrap">
@@ -776,11 +765,16 @@ export function GameHubModal({
                         ) : (
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => onPurchaseProduct(pass)}
-                            className="rounded-lg bg-yellow-400 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-yellow-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                            disabled={!canAfford}
+                            onClick={onBuySolarPass}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-5 py-2.5 font-mono text-xs font-bold whitespace-nowrap ${
+                              canAfford
+                                ? 'bg-yellow-400 text-slate-950 hover:bg-yellow-300 cursor-pointer'
+                                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                            }`}
                           >
-                            {busy ? 'Starting Checkout...' : `Buy ${pass.priceUsd}`}
+                            <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Unlock · {passPrice.toLocaleString()} SC</span>
                           </button>
                         )}
                       </div>
@@ -789,28 +783,34 @@ export function GameHubModal({
                 );
               })}
 
-              {/* Premium IAP Boutique w/ Live 3D Stage Display */}
+              {/* Elite Fleet & Value Bundles Boutique w/ Live 3D Stage Display */}
               <div className="border-t border-white/10 pt-5">
                 <PremiumCatalogPanel
-                  mode="IAP"
+                  mode="STORE"
                   profile={profile}
-                  checkoutBusyId={checkoutBusyId}
-                  onPurchaseProduct={onPurchaseProduct}
                   onEquipOrBuyPlane={onEquipOrBuyPlane}
                   onEquipOrBuyTopography={onEquipOrBuyTopography}
                   onEquipOrBuyTrail={onEquipOrBuyTrail}
                   onEquipOrBuyHudTheme={onEquipOrBuyHudTheme}
+                  onBuyBundle={onBuyBundle}
                 />
               </div>
 
-              {/* Solar Credit Packs */}
+              {/* Ad-Earned Solar Credit Packs */}
               <div className="border-t border-white/10 pt-5">
-                <h3 className="font-display text-sm font-bold text-slate-200">
-                  Solar Credit Packs
-                </h3>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-slate-200">
+                    Ad-Earned Solar Credit Vaults
+                  </h3>
+                  <span className="text-xs text-slate-400">
+                    Watch rewarded ads to fill each vault and claim bulk Solar Credits
+                  </span>
+                </div>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {STORE_CATALOG.filter((p) => !p.grantsSolarPass).map((pack) => {
-                    const busy = checkoutBusyId === pack.id;
+                    const required = pack.adsRequired ?? 5;
+                    const watched = Math.min(required, adPackProgress[pack.id] ?? 0);
+                    const pct = Math.min(100, Math.round((watched / required) * 100));
                     return (
                       <div
                         key={pack.id}
@@ -822,31 +822,43 @@ export function GameHubModal({
                               {pack.name}
                             </span>
                             {pack.badge && (
-                              <span className="text-[11px] font-semibold text-amber-300 whitespace-nowrap shrink-0">
+                              <span className="text-[11px] font-semibold text-teal-300 whitespace-nowrap shrink-0">
                                 {pack.badge}
                               </span>
                             )}
                           </div>
                           <div className="mt-2 flex items-center gap-1.5 font-mono text-xl font-bold text-amber-300 tabular-nums">
                             <Coins className="h-4 w-4 text-amber-400 shrink-0" aria-hidden="true" />
-                            <span>{pack.credits.toLocaleString()}</span>
+                            <span>{pack.credits.toLocaleString()} SC</span>
                           </div>
-                          {pack.restoresHull && (
-                            <div className="mt-1 font-mono text-[11px] font-bold text-emerald-300">
-                              + 100% Instant Hull Repair
-                            </div>
-                          )}
                           <p className="mt-1 text-xs text-slate-400">{pack.tagline}</p>
+
+                          <div className="mt-3">
+                            <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-slate-300">
+                              <span>Ad Vault Progress</span>
+                              <span className="font-bold text-teal-300">
+                                {watched} / {required} Ads
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-full border border-white/10 bg-slate-900">
+                              <div
+                                className="h-full bg-teal-400 transition-[width] duration-300"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
                         </div>
 
                         <div className="mt-4">
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => onPurchaseProduct(pack)}
-                            className="w-full rounded-lg bg-amber-400 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-amber-300 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                            onClick={() => onWatchScPackAd(pack)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-400 py-2 font-mono text-xs font-bold text-slate-950 hover:bg-teal-300 cursor-pointer whitespace-nowrap"
                           >
-                            {busy ? 'Opening...' : `Buy ${pack.priceUsd}`}
+                            <Play className="h-3.5 w-3.5 fill-slate-950" aria-hidden="true" />
+                            <span>
+                              Watch Ad ({watched}/{required})
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -882,6 +894,17 @@ export function GameHubModal({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Subtle Legal Footer */}
+        <div className="flex items-center justify-between border-t border-white/10 bg-[#0d1018] px-4 py-2 text-[11px] text-slate-400 sm:px-5">
+          <span>Solar Drift</span>
+          <a
+            href="/privacy-policy.html"
+            className="font-medium text-slate-300 underline decoration-white/25 underline-offset-2 hover:text-amber-300"
+          >
+            Privacy Policy
+          </a>
         </div>
       </div>
     </div>

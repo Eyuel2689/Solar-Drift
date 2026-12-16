@@ -138,7 +138,10 @@ export function getTotalUpgradeLevel(profile: PlayerProfile): number {
 }
 
 export function hasAnyPremiumIapPlane(profile: PlayerProfile): boolean {
-  return profile.ownedPlanes.some((id) => PLANE_PRESETS[id]?.purchaseType === 'IAP');
+  return profile.ownedPlanes.some((id) => {
+    const level = PLANE_PRESETS[id]?.accessLevel;
+    return level === 'PRO' || level === 'APEX_ELITE';
+  });
 }
 
 export function hasApexElitePlane(profile: PlayerProfile): boolean {
@@ -310,6 +313,8 @@ export interface StoreProduct {
   id: string;
   name: string;
   tagline: string;
+  priceCredits?: number;
+  adsRequired?: number;
   priceUsd: string;
   amountCents: number;
   credits: number;
@@ -323,49 +328,56 @@ export interface StoreProduct {
   perks?: string[];
 }
 
+export const SOLAR_PASS_COST_SC = 350000;
+
 export const STORE_CATALOG: StoreProduct[] = [
   {
     id: 'solar_pass_vip',
     name: 'Solar Pass VIP',
     tagline: 'Lifetime arcade upgrade with instant gold craft & 2× SC payouts',
-    priceUsd: '$2.99',
-    amountCents: 299,
-    credits: 12000,
+    priceCredits: SOLAR_PASS_COST_SC,
+    priceUsd: '',
+    amountCents: 0,
+    credits: 0,
     grantsSolarPass: true,
     restoresHull: true,
-    badge: 'Best Value',
+    badge: 'VIP Pass',
     perks: [
       '2× Solar Credits on every run forever',
       'Instant Phantom Gold livery + 100% hull restore',
       '1 Free Emergency Revive per run & -35% hull wear',
       '20% SC repair discount & +65 Pilot Power Rating',
-      '+12,000 bonus Solar Credits immediately',
     ],
   },
   {
     id: 'pack_starter_15k',
     name: 'Starter Cell Pack',
-    tagline: 'Jump-start your first hangar upgrades',
-    priceUsd: '$0.99',
-    amountCents: 99,
+    tagline: 'Watch 5 rewarded ads to unlock 15,000 SC',
+    adsRequired: 5,
+    priceUsd: '',
+    amountCents: 0,
     credits: 15000,
+    badge: '3,000 SC / Ad',
   },
   {
     id: 'pack_vault_45k',
     name: 'Canyon Vault',
-    tagline: 'Includes +20% bonus Solar Credits',
-    priceUsd: '$2.49',
-    amountCents: 249,
+    tagline: 'Watch 12 rewarded ads to unlock 45,000 SC',
+    adsRequired: 12,
+    priceUsd: '',
+    amountCents: 0,
     credits: 45000,
-    badge: 'Popular',
+    badge: 'Popular · 3,750/Ad',
   },
   {
     id: 'pack_treasury_120k',
     name: 'Apex Treasury',
-    tagline: 'Includes +40% bonus Solar Credits',
-    priceUsd: '$4.99',
-    amountCents: 499,
+    tagline: 'Watch 25 rewarded ads to unlock 120,000 SC',
+    adsRequired: 25,
+    priceUsd: '',
+    amountCents: 0,
     credits: 120000,
+    badge: 'Best Yield · 4,800/Ad',
   },
 ];
 
@@ -623,3 +635,35 @@ export function addDailySpotlightDistance(
   }
   return next;
 }
+
+export type AdPackProgress = Record<string, number>;
+
+const AD_PACK_PROGRESS_KEY = 'solar_drift_ad_pack_ads_v1';
+
+export function loadAdPackProgress(): AdPackProgress {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(AD_PACK_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const clean: AdPackProgress = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        clean[k] = Math.floor(v);
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+export function saveAdPackProgress(progress: AdPackProgress) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AD_PACK_PROGRESS_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage errors
+  }
+}
+

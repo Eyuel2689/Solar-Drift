@@ -35,40 +35,28 @@ Build for production:
 npm run build
 ```
 
-## Android / Google AdMob Rewarded Ads
+## Android & GitHub Actions Build (APK + AAB)
 
-Solar Drift includes a cross-platform AdMob bridge (`src/solar/ads.ts`) supporting Capacitor (`@capacitor-community/admob`), Cordova (`admob-plus`), and custom Android WebView bridges, with an interactive fallback modal in standard web browsers.
+Solar Drift is pre-configured as a portrait-only Capacitor Android app (`com.solardrift.app`) with `@capacitor-community/admob` synced (`src/solar/ads.ts`, `android/app/src/main/AndroidManifest.xml`).
 
-- **AdMob App ID**: `ca-app-pub-7953133690157762~2347543188`
-- **Rewarded Ad Unit ID**: `ca-app-pub-7953133690157762/4143840585`
-- **app-ads.txt**: Served at `/app-ads.txt` (`public/app-ads.txt`)
-- **Rewarded Placements**: Emergency Revive (`REVIVE_SHIELD`), 3× Run Payout Boost (`DOUBLE_RUN_CREDITS`), Lucky Supply Wheel 3× Bonus Spin (`LUCKY_WHEEL_SPIN`), Overdrive Headstart (`OVERDRIVE_HEADSTART`), and Store Fuel Drop (`STORE_FUEL_DROP`).
+Push this repository to GitHub (`main` or `master` branch) and the **Build Solar Drift Android Bundle** workflow (`.github/workflows/build-android.yml`) will automatically build, verify signatures, and upload the consolidated **`solar-drift-android-package`** artifact containing:
 
-The AdMob App ID is pre-configured in `android/app/src/main/AndroidManifest.xml` with `@capacitor-community/admob` synced.
+- **`solar-drift-test.apk`** — release-signed APK configured with Google test rewarded ads for device testing.
+- **`solar-drift-playstore.aab`** — release-signed Android App Bundle configured for Google Play Console upload.
+- **`play-store-assets/`** — `512×512` app icon, `1024×500` feature graphic, `7` `1080×1920` screenshots, and ZIP packs.
+- **`signing-key/`** *(first run when no secrets are configured)* — newly generated upload keystore (`solar-drift-upload.jks`), `ANDROID_KEYSTORE_BASE64.txt`, and setup instructions (`GITHUB_SECRETS_SETUP.txt`).
 
-## Building Android APK & AAB on GitHub
+### Saving Your Upload Keystore for Future Play Store Updates
 
-Push this repository to GitHub and the **Build Android APK & AAB** workflow (`.github/workflows/build-android.yml`) will automatically build, strictly signature-verify, and upload **only signed artifacts** (unsigned APKs and unsigned AABs are never uploaded). Unzip the GitHub `.zip` download before installing:
-
-- `solar-drift-test-apk` → **`solar-drift-test.apk`** — signed installable test APK configured with **Google Test Ads only** (`ca-app-pub-3940256099942544/5224354917`)
-- `solar-drift-playstore-aab` → **`solar-drift-playstore.aab`** — release-signed Google Play App Bundle configured with **real AdMob ads** (`ca-app-pub-7953133690157762/4143840585`). Built and uploaded only after the 4 signing secrets below are configured.
-
-Push a version tag (e.g. `v1.0.0`) once signing secrets are configured to attach both signed files directly to a GitHub Release.
-
-### Generate & Set Up Your Upload Key (Required for Google Play & Future Updates)
-
-Never commit `.jks` keystores or passwords to Git. Instead:
-
-1. In GitHub, open **Actions → Generate Upload Keystore → Run workflow** once.
-2. Download the `solar-drift-upload-keystore-BACKUP-AND-DELETE` artifact (auto-expires in 1 day), **save `solar-drift-upload.jks` and `GITHUB_SECRETS_SETUP.txt` safely for all future updates**, then delete the artifact from GitHub.
-3. Add these 4 secrets under **Settings → Secrets and variables → Actions**:
+1. Push to `main` (or trigger **Actions → Build Solar Drift Android Bundle → Run workflow**).
+2. Download the **`solar-drift-android-package`** artifact and save the `signing-key/` folder in a safe offline location.
+3. Add these 4 repository secrets under **Settings → Secrets and variables → Actions**:
 
 | Secret | Description |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Single-line base64 contents from `ANDROID_KEYSTORE_BASE64.txt` |
+| `ANDROID_KEYSTORE_BASE64` | Single-line base64 string from `ANDROID_KEYSTORE_BASE64.txt` |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password from `GITHUB_SECRETS_SETUP.txt` |
-| `ANDROID_KEY_ALIAS` | Key alias (default `solar-drift-upload`) |
+| `ANDROID_KEY_ALIAS` | Key alias (`solar-drift-upload`) |
 | `ANDROID_KEY_PASSWORD` | Key password from `GITHUB_SECRETS_SETUP.txt` |
 
-4. Re-run **Build Android APK & AAB** to produce your release-signed `solar-drift-test.apk` and `solar-drift-playstore.aab`.
-
+4. Delete the first-run artifact that contains `signing-key/` after backing it up. Every subsequent push (or `v*` tag for an automatic GitHub Release) reuses your saved upload keystore.
