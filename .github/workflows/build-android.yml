@@ -97,15 +97,16 @@ jobs:
           HAS_AL=$([ -n "$CLEAN_ALIAS" ] && echo 1 || echo 0)
           HAS_KP=$([ -n "$ANDROID_KEY_PASSWORD" ] && echo 1 || echo 0)
 
-          # Optional fallback if user committed a keystore file in repo along with the 3 password/alias secrets
+          # Optional fallback if user placed a keystore file in the repository
           REPO_KEYSTORE=""
           if [ "$HAS_B64" -eq 0 ]; then
-            for candidate in android/app/release.keystore signing-key/*.jks signing-key/*.keystore *.jks *.keystore; do
-              if [ -f "$candidate" ]; then
-                REPO_KEYSTORE="$candidate"
-                break
-              fi
-            done
+            REPO_KEYSTORE=$(find . -maxdepth 4 -type f \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' -o -name '*.pfx' \) \
+              -not -path './node_modules/*' \
+              -not -path './android/.gradle/*' \
+              -not -path './android/build/*' \
+              -not -path './android/app/build/*' \
+              -not -path './.git/*' | sort | head -n 1 || true)
+            REPO_KEYSTORE="${REPO_KEYSTORE#./}"
           fi
 
           if [ "$FORCE_REGEN" = "true" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -182,7 +183,15 @@ jobs:
                 cp "$REPO_KEYSTORE" android/app/release.keystore
               fi
             else
-              echo "::error::No upload keystore found. Set GitHub Repository Secret ANDROID_KEYSTORE_BASE64 (plus ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) for the key with SHA1 $NORM_EXPECTED_SHA1. Automatic new-key generation is disabled."
+              echo "Signing Secret Status (must be under Settings -> Secrets and variables -> Actions -> Repository secrets):"
+              echo "  ANDROID_KEYSTORE_BASE64:   $([ "$HAS_B64" -eq 1 ] && echo 'SET' || echo 'MISSING')"
+              echo "  ANDROID_KEYSTORE_PASSWORD: $([ "$HAS_SP" -eq 1 ] && echo 'SET' || echo 'MISSING')"
+              echo "  ANDROID_KEY_ALIAS:         $([ "$HAS_AL" -eq 1 ] && echo 'SET' || echo 'MISSING')"
+              echo "  ANDROID_KEY_PASSWORD:      $([ "$HAS_KP" -eq 1 ] && echo 'SET' || echo 'MISSING')"
+              echo "Key/certificate files in checked-out repo:"
+              find . -maxdepth 4 -type f \( -name '*.jks' -o -name '*.keystore' -o -name '*.p12' -o -name '*.pfx' -o -name '*.pem' -o -name '*KEYSTORE*' \) \
+                -not -path './node_modules/*' -not -path './.git/*' || true
+              echo "::error::No upload keystore found. GitHub Actions did not receive ANDROID_KEYSTORE_BASE64 (Repository secret) and no .jks/.keystore file exists in this commit. Automatic new-key generation is disabled to protect SHA1 $NORM_EXPECTED_SHA1."
               exit 1
             fi
 
