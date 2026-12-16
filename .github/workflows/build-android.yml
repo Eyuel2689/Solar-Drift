@@ -278,8 +278,11 @@ jobs:
           AAB_ENTRIES=$(jar tf single-bundle/solar-drift-playstore.aab)
           printf '%s\n' "$AAB_ENTRIES" | grep -E '^META-INF/.*\.(RSA|DSA|EC)$'
 
-      - name: Add README inside single bundle
+      - name: Stage Play Store assets & Add README inside single bundle
         run: |
+          if [ -d play-store-assets ]; then
+            cp -r play-store-assets single-bundle/play-store-assets
+          fi
           cat > single-bundle/README.txt <<EOF
           SOLAR DRIFT — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})
           Orientation: Portrait Only
@@ -287,6 +290,7 @@ jobs:
           Contents:
           - solar-drift-test.apk       -> Signed test APK (Google TEST ads ONLY — install on Android phone to test)
           - solar-drift-playstore.aab  -> Signed Play Store bundle (LIVE production ads — upload to Google Play Console)
+          - play-store-assets/         -> 512x512 App Icon, 1024x500 Feature Graphic, 7 Phone Screenshots & ZIP packs
           - signing-key/               -> Included when a new upload key is generated (SAVE OFFLINE & add to GitHub Secrets!)
           EOF
           ls -lhR single-bundle/
@@ -300,6 +304,9 @@ jobs:
           echo "- **\`solar-drift-test.apk\`** — Signed & verified · **Google Test Ads ONLY** · Portrait" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             echo "- **\`solar-drift-playstore.aab\`** — Signed & verified · **Live Production AdMob Ads** · Portrait" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -d single-bundle/play-store-assets ]; then
+            echo "- **\`play-store-assets/\`** — 512×512 App Icon, 1024×500 Feature Graphic, 7 Screenshots & ZIP files for Play Console" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "${{ steps.keystore.outputs.generated }}" = "true" ]; then
             echo "- **\`signing-key/\`** — Permanent Play Store upload keystore + passwords + fingerprints (auto-expires in **1 day**)" >> "$GITHUB_STEP_SUMMARY"
