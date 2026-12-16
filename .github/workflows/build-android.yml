@@ -75,7 +75,7 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Prepare release upload keystore (saved secret or auto-generated key)
+      - name: Prepare release upload keystore (uploaded key only)
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -88,52 +88,32 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p single-bundle
-          CLEAN_KEYSTORE_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ')
+          CLEAN_KEYSTORE_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r\t "'"'"'')
+          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')
+          NORM_EXPECTED_SHA1=$(printf '%s' "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
+
           HAS_B64=$([ -n "$CLEAN_KEYSTORE_B64" ] && echo 1 || echo 0)
           HAS_SP=$([ -n "$ANDROID_KEYSTORE_PASSWORD" ] && echo 1 || echo 0)
-          HAS_AL=$([ -n "$ANDROID_KEY_ALIAS" ] && echo 1 || echo 0)
+          HAS_AL=$([ -n "$CLEAN_ALIAS" ] && echo 1 || echo 0)
           HAS_KP=$([ -n "$ANDROID_KEY_PASSWORD" ] && echo 1 || echo 0)
-          SECRET_COUNT=$((HAS_B64 + HAS_SP + HAS_AL + HAS_KP))
 
-          if [ "$FORCE_REGEN" != "true" ] && [ "$SECRET_COUNT" -gt 0 ] && [ "$SECRET_COUNT" -lt 4 ]; then
-            echo "::error::Partial Android signing secrets detected ($SECRET_COUNT/4 set). All 4 GitHub Actions secrets must be set: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
-            exit 1
+          # Optional fallback if user committed a keystore file in repo along with the 3 password/alias secrets
+          REPO_KEYSTORE=""
+          if [ "$HAS_B64" -eq 0 ]; then
+            for candidate in android/app/release.keystore signing-key/*.jks signing-key/*.keystore *.jks *.keystore; do
+              if [ -f "$candidate" ]; then
+                REPO_KEYSTORE="$candidate"
+                break
+              fi
+            done
           fi
 
-          if [ "$FORCE_REGEN" != "true" ] && [ "$SECRET_COUNT" -eq 4 ]; then
-            printf '%s' "$CLEAN_KEYSTORE_B64" | base64 --decode > android/app/release.keystore
-            KEY_SHA1=$(
-              (keytool -list -v \
-                -keystore android/app/release.keystore \
-                -alias "$ANDROID_KEY_ALIAS" \
-                -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>&1 || true) \
-              | awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}'
-            )
-            NORM_EXPECTED_SHA1=$(printf '%s' "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
-            if [ -z "$KEY_SHA1" ]; then
-              echo "::error::Could not verify keystore alias '$ANDROID_KEY_ALIAS' or password in ANDROID_KEYSTORE_BASE64."
-              exit 1
-            fi
-            echo "Loaded saved upload keystore. SHA1=$KEY_SHA1"
-            if [ -n "$NORM_EXPECTED_SHA1" ] && [ "$KEY_SHA1" != "$NORM_EXPECTED_SHA1" ]; then
-              echo "::error::Keystore SHA1 ($KEY_SHA1) does not match Google Play expected SHA1 ($NORM_EXPECTED_SHA1). Replace ANDROID_KEYSTORE_BASE64 with the original keystore from that run, or set repository variable ANDROID_EXPECTED_SHA1 after resetting your upload key in Play Console."
-              exit 1
-            fi
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "generated=false" >> "$GITHUB_OUTPUT"
-            echo "sha1=$KEY_SHA1" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
-            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Using saved GitHub Secret upload keystore (SHA1 verified: $KEY_SHA1)."
-          elif [ "$EVENT_NAME" != "pull_request" ]; then
+          if [ "$FORCE_REGEN" = "true" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             mkdir -p single-bundle/signing-key
             STORE_PASS=$(openssl rand -hex 12)
             KEY_PASS="$STORE_PASS"
             ALIAS="solar-drift-upload"
 
-            # Mask generated passwords from workflow logs
             echo "::add-mask::$STORE_PASS"
             echo "::add-mask::$KEY_PASS"
 
@@ -163,41 +143,21 @@ jobs:
               -storepass "$STORE_PASS" \
               | grep -E 'SHA1:|SHA256:' > single-bundle/signing-key/fingerprints.txt
 
-            NEW_SHA1=$(awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' single-bundle/signing-key/fingerprints.txt)
-
+            NEW_SHA1=$(awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}' single-bundle/signing-key/fingerprints.txt)
             cat > single-bundle/signing-key/GITHUB_SECRETS_SETUP.txt <<EOF
           ============================================================
-          SOLAR DRIFT — PERMANENT UPLOAD KEYSTORE (KEEP PRIVATE!)
+          SOLAR DRIFT — UPLOAD KEYSTORE (MANUALLY GENERATED)
           ============================================================
-          This EXACT key signed the solar-drift-playstore.aab and
-          solar-drift-test.apk inside this bundle.
-
-          WARNING IF GOOGLE PLAY EXPECTS SHA1 $EXPECTED_SHA1:
-          Because GitHub Secrets were not configured on this run, a new
-          signing key ($NEW_SHA1) was generated.
-          - If you STILL HAVE the original keystore matching $EXPECTED_SHA1,
-            add those 4 original secrets in GitHub Settings -> Secrets -> Actions
-            and re-run this workflow.
-          - If you LOST the original keystore, go to Google Play Console ->
-            App integrity -> App signing -> Request upload key reset, upload
-            upload_certificate.pem from this folder, AND add these 4 secrets to
-            GitHub so future builds use this exact key:
-
           Settings -> Secrets and variables -> Actions -> New repository secret:
-             ANDROID_KEYSTORE_BASE64   = (paste entire single line from ANDROID_KEYSTORE_BASE64.txt)
+             ANDROID_KEYSTORE_BASE64   = (paste single line from ANDROID_KEYSTORE_BASE64.txt)
              ANDROID_KEYSTORE_PASSWORD = $STORE_PASS
              ANDROID_KEY_ALIAS         = $ALIAS
              ANDROID_KEY_PASSWORD      = $KEY_PASS
-
-          3. Delete the GitHub Actions artifact after downloading it.
-          4. NEVER commit solar-drift-upload.jks or passwords to Git.
 
           Certificate Fingerprints:
           $(cat single-bundle/signing-key/fingerprints.txt)
           ============================================================
           EOF
-
-            echo "::warning::No signing secrets found in GitHub. Generated new key (SHA1: $NEW_SHA1), which differs from $EXPECTED_SHA1. Add your original 4 signing secrets or submit signing-key/upload_certificate.pem for a Play Console upload key reset."
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "generated=true" >> "$GITHUB_OUTPUT"
             echo "sha1=$NEW_SHA1" >> "$GITHUB_OUTPUT"
@@ -205,11 +165,57 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
-          else
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ "$HAS_B64" -eq 0 ] && [ -z "$REPO_KEYSTORE" ]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "generated=false" >> "$GITHUB_OUTPUT"
             echo "sha1=" >> "$GITHUB_OUTPUT"
             echo "Pull request without signing secrets — building debug-signed test APK only."
+          else
+            if [ "$HAS_B64" -eq 1 ]; then
+              if ! printf '%s' "$CLEAN_KEYSTORE_B64" | base64 --decode > android/app/release.keystore; then
+                echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64. Re-paste the exact single-line contents of ANDROID_KEYSTORE_BASE64.txt."
+                exit 1
+              fi
+            elif [ -n "$REPO_KEYSTORE" ]; then
+              echo "Using keystore file found in repository: $REPO_KEYSTORE"
+              if [ "$REPO_KEYSTORE" != "android/app/release.keystore" ]; then
+                cp "$REPO_KEYSTORE" android/app/release.keystore
+              fi
+            else
+              echo "::error::No upload keystore found. Set GitHub Repository Secret ANDROID_KEYSTORE_BASE64 (plus ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) for the key with SHA1 $NORM_EXPECTED_SHA1. Automatic new-key generation is disabled."
+              exit 1
+            fi
+
+            if [ "$HAS_SP" -eq 0 ] || [ "$HAS_AL" -eq 0 ] || [ "$HAS_KP" -eq 0 ]; then
+              echo "::error::Missing signing secret(s): ANDROID_KEYSTORE_PASSWORD=$HAS_SP, ANDROID_KEY_ALIAS=$HAS_AL, ANDROID_KEY_PASSWORD=$HAS_KP. Add all 4 secrets under Settings -> Secrets and variables -> Actions -> Repository secrets."
+              exit 1
+            fi
+
+            KEYTOOL_OUT=$(keytool -list -v \
+              -keystore android/app/release.keystore \
+              -alias "$CLEAN_ALIAS" \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" 2>&1 || true)
+            KEY_SHA1=$(printf '%s\n' "$KEYTOOL_OUT" | awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}')
+            if [ -z "$KEY_SHA1" ]; then
+              echo "$KEYTOOL_OUT"
+              echo "::error::Could not read alias '$CLEAN_ALIAS' from the uploaded keystore. Check ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, and ANDROID_KEYSTORE_PASSWORD."
+              exit 1
+            fi
+
+            echo "Loaded uploaded keystore. SHA1=$KEY_SHA1"
+            if [ -n "$NORM_EXPECTED_SHA1" ] && [ "$KEY_SHA1" != "$NORM_EXPECTED_SHA1" ]; then
+              echo "::error::Uploaded keystore SHA1 ($KEY_SHA1) does NOT match Google Play's expected SHA1 ($NORM_EXPECTED_SHA1). You uploaded a different keystore to GitHub Secrets. Replace ANDROID_KEYSTORE_BASE64 (and its passwords/alias) with the exact keystore whose SHA1 is $NORM_EXPECTED_SHA1."
+              exit 1
+            fi
+
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+            echo "sha1=$KEY_SHA1" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$GITHUB_WORKSPACE/android/app/release.keystore" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$CLEAN_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Verified uploaded keystore matches expected SHA1: $KEY_SHA1"
           fi
 
       - name: Resolve version properties
@@ -321,6 +327,13 @@ jobs:
           printf '%s\n' "$VERIFY_OUT" | grep -E "jar verified\."
           AAB_ENTRIES=$(jar tf single-bundle/solar-drift-playstore.aab)
           printf '%s\n' "$AAB_ENTRIES" | grep -E '^META-INF/.*\.(RSA|DSA|EC)$'
+          AAB_SHA1=$(keytool -printcert -jarfile single-bundle/solar-drift-playstore.aab | awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}')
+          EXPECTED_BUNDLE_SHA1="${{ steps.keystore.outputs.sha1 }}"
+          echo "Verified Play Store AAB certificate SHA1: $AAB_SHA1"
+          if [ -z "$AAB_SHA1" ] || [ "$AAB_SHA1" != "$EXPECTED_BUNDLE_SHA1" ]; then
+            echo "::error::Built AAB certificate SHA1 ($AAB_SHA1) does not match expected upload key SHA1 ($EXPECTED_BUNDLE_SHA1)."
+            exit 1
+          fi
 
       - name: Stage Play Store assets & Add README inside single bundle
         run: |
@@ -353,9 +366,7 @@ jobs:
             echo "- **\`play-store-assets/\`** — 512×512 App Icon, 1024×500 Feature Graphic, 7 Screenshots & ZIP files for Play Console" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "${{ steps.keystore.outputs.generated }}" = "true" ]; then
-            echo "- **\`signing-key/\`** — Newly generated upload keystore + \`upload_certificate.pem\` + passwords (auto-expires in **1 day**)" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "> **IMPORTANT (Wrong Key Fix):** GitHub Secrets were empty on this run, so a new key (\`${{ steps.keystore.outputs.sha1 }}\`) was created. If Play Console expects \`39:0F:7C:12:E4:80:C9:D1:B5:F2:0F:88:E5:5A:08:E1:78:13:81:42\`, either restore the 4 secrets from that earlier run in **Settings → Secrets and variables → Actions**, OR submit \`signing-key/upload_certificate.pem\` in Play Console (**Request upload key reset**) and save the 4 secrets from \`GITHUB_SECRETS_SETUP.txt\`." >> "$GITHUB_STEP_SUMMARY"
+            echo "- **\`signing-key/\`** — Manually regenerated upload keystore + \`upload_certificate.pem\` + passwords (auto-expires in **1 day**)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # Single consolidated artifact download (1-day retention when containing a newly generated private key, else 30 days)

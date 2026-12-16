@@ -44,19 +44,20 @@ Push this repository to GitHub (`main` or `master` branch) and the **Build Solar
 - **`solar-drift-test.apk`** — release-signed APK configured with Google test rewarded ads for device testing.
 - **`solar-drift-playstore.aab`** — release-signed Android App Bundle configured for Google Play Console upload.
 - **`play-store-assets/`** — `512×512` app icon, `1024×500` feature graphic, `7` `1080×1920` screenshots, and ZIP packs.
-- **`signing-key/`** *(first run when no secrets are configured)* — newly generated upload keystore (`solar-drift-upload.jks`), `ANDROID_KEYSTORE_BASE64.txt`, and setup instructions (`GITHUB_SECRETS_SETUP.txt`).
+- **`signing-key/`** *(only when manually requested via `Run workflow` → `regenerate_keystore`)* — generated upload keystore backup files.
 
-### Saving Your Upload Keystore for Future Play Store Updates
+### Signing Your Play Store Releases (Uploaded Key Only)
 
-1. Push to `main` (or trigger **Actions → Build Solar Drift Android Bundle → Run workflow**).
-2. Download the **`solar-drift-android-package`** artifact and save the `signing-key/` folder in a safe offline location.
-3. Add these 4 repository secrets under **Settings → Secrets and variables → Actions**:
+Every push builds using **only** your uploaded signing key (default expected `SHA1: 39:0F:7C:12:E4:80:C9:D1:B5:F2:0F:88:E5:5A:08:E1:78:13:81:42`). Automatic new-key generation is disabled so a build will never silently sign with a mismatched key.
+
+1. In your GitHub repository, open **Settings → Secrets and variables → Actions → Repository secrets** and ensure all 4 secrets from your original `signing-key/GITHUB_SECRETS_SETUP.txt` are set:
 
 | Secret | Description |
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | Single-line base64 string from `ANDROID_KEYSTORE_BASE64.txt` |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password from `GITHUB_SECRETS_SETUP.txt` |
-| `ANDROID_KEY_ALIAS` | Key alias (`solar-drift-upload`) |
+| `ANDROID_KEY_ALIAS` | Key alias (e.g. `solar-drift-upload`) |
 | `ANDROID_KEY_PASSWORD` | Key password from `GITHUB_SECRETS_SETUP.txt` |
 
-4. Delete the first-run artifact that contains `signing-key/` after backing it up. Every subsequent push (or `v*` tag for an automatic GitHub Release) reuses your saved upload keystore.
+2. Push to `main` (or trigger **Actions → Build Solar Drift Android Bundle → Run workflow**). The workflow verifies that the uploaded keystore's `SHA1` matches Play Console before and after building `solar-drift-playstore.aab`.
+3. Download the **`solar-drift-android-package`** artifact (or the GitHub Release files on `v*` tags).
