@@ -89,7 +89,8 @@ jobs:
           set -euo pipefail
           mkdir -p single-bundle
           CLEAN_KEYSTORE_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r\t "'"'"'')
-          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '\r\n')
+          CLEAN_KEYSTORE_B64="${CLEAN_KEYSTORE_B64#ANDROID_KEYSTORE_BASE64=}"
+          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d ' \r\n\t')
           NORM_EXPECTED_SHA1=$(printf '%s' "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
 
           HAS_B64=$([ -n "$CLEAN_KEYSTORE_B64" ] && echo 1 || echo 0)
