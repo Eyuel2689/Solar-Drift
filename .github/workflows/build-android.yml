@@ -92,6 +92,7 @@ jobs:
           CLEAN_KEYSTORE_B64="${CLEAN_KEYSTORE_B64#ANDROID_KEYSTORE_BASE64=}"
           CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d ' \r\n\t')
           NORM_EXPECTED_SHA1=$(printf '%s' "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
+          NORM_EXPECTED_SHA1="${NORM_EXPECTED_SHA1#SHA1:}"
 
           HAS_B64=$([ -n "$CLEAN_KEYSTORE_B64" ] && echo 1 || echo 0)
           HAS_SP=$([ -n "$ANDROID_KEYSTORE_PASSWORD" ] && echo 1 || echo 0)
