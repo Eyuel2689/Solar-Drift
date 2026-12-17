@@ -41,8 +41,9 @@ Solar Drift is pre-configured as a portrait-only Capacitor Android app (`com.sol
 
 Push this repository to GitHub (`main` or `master` branch) and the **Build Solar Drift Android Bundle** workflow (`.github/workflows/build-android.yml`) will automatically build, verify signatures, and upload the consolidated **`solar-drift-android-package`** artifact containing:
 
-- **`solar-drift-test.apk`** — release-signed APK configured with Google test rewarded ads for device testing.
-- **`solar-drift-playstore.aab`** — release-signed Android App Bundle configured for Google Play Console upload.
+- **`solar-drift-test.apk`** — release-signed APK configured with Google test rewarded ads for direct device testing.
+- **`solar-drift-closed-testing.aab`** — release-signed Android App Bundle configured with Google test rewarded ads for Google Play Console **Closed Testing**.
+- **`solar-drift-playstore.aab`** — release-signed Android App Bundle configured with live production ads for Google Play Console **Production**.
 - **`play-store-assets/`** — `512×512` app icon, `1024×500` feature graphic, `7` `1080×1920` screenshots, and ZIP packs.
 - **`signing-key/`** *(only when manually requested via `Run workflow` → `regenerate_keystore`)* — generated upload keystore backup files.
 

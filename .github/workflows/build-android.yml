@@ -248,49 +248,54 @@ jobs:
           fi
 
           if [ -n "$INPUT_VERSION_CODE" ]; then
-            VCODE="$INPUT_VERSION_CODE"
+            TEST_VCODE="$INPUT_VERSION_CODE"
+            PROD_VCODE=$((INPUT_VERSION_CODE + 1))
           else
-            VCODE="${{ github.run_number }}"
+            RUN_NUM="${{ github.run_number }}"
+            TEST_VCODE=$((RUN_NUM * 2 - 1))
+            PROD_VCODE=$((RUN_NUM * 2))
           fi
 
           echo "name=$VNAME" >> "$GITHUB_OUTPUT"
-          echo "code=$VCODE" >> "$GITHUB_OUTPUT"
-          echo "Building Solar Drift v$VNAME (versionCode $VCODE)"
+          echo "code=$PROD_VCODE" >> "$GITHUB_OUTPUT"
+          echo "test_code=$TEST_VCODE" >> "$GITHUB_OUTPUT"
+          echo "prod_code=$PROD_VCODE" >> "$GITHUB_OUTPUT"
+          echo "Building Solar Drift v$VNAME (closed-testing versionCode $TEST_VCODE, production versionCode $PROD_VCODE)"
 
       # =========================================================================
-      # PASS 1: TEST APK — GOOGLE TEST ADS ONLY (SIGNED, PORTRAIT)
+      # PASS 1: CLOSED TESTING AAB + TEST APK — GOOGLE TEST ADS ONLY (SIGNED, PORTRAIT)
       # =========================================================================
-      - name: Build web assets for Test APK (TEST ADS ONLY)
+      - name: Build web assets for Test APK & Closed Testing AAB (TEST ADS ONLY)
         env:
           VITE_ADMOB_TEST_MODE: 'true'
           VITE_ADMOB_APP_ID: 'ca-app-pub-3940256099942544~3347511713'
           VITE_ADMOB_REWARDED_UNIT_ID: 'ca-app-pub-3940256099942544/5224354917'
         run: npm run build
 
-      - name: Sync Capacitor Android (Test APK)
+      - name: Sync Capacitor Android (Test APK & Closed Testing AAB)
         run: npx cap sync android
 
-      - name: Build signed Test APK
+      - name: Build signed Test APK & Closed Testing AAB (TEST ADS ONLY)
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.keystore_path }}
         run: |
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew assembleRelease \
+            ./gradlew assembleRelease bundleRelease \
               --no-daemon --stacktrace \
               -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
-              -PversionCode="${{ steps.version.outputs.code }}"
+              -PversionCode="${{ steps.version.outputs.test_code }}"
           else
             ./gradlew assembleDebug \
               --no-daemon --stacktrace \
               -PadmobTestMode=true \
               -PversionName="${{ steps.version.outputs.name }}" \
-              -PversionCode="${{ steps.version.outputs.code }}"
+              -PversionCode="${{ steps.version.outputs.test_code }}"
           fi
 
-      - name: Verify and stage signed Test APK
+      - name: Verify and stage signed Test APK & Closed Testing AAB
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -298,15 +303,30 @@ jobs:
           test -n "$APKSIGNER"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             cp android/app/build/outputs/apk/release/app-release.apk single-bundle/solar-drift-test.apk
+            "$APKSIGNER" verify --print-certs single-bundle/solar-drift-test.apk
+
+            cp android/app/build/outputs/bundle/release/app-release.aab single-bundle/solar-drift-closed-testing.aab
+            VERIFY_TEST_AAB=$(jarsigner -verify single-bundle/solar-drift-closed-testing.aab)
+            echo "$VERIFY_TEST_AAB"
+            printf '%s\n' "$VERIFY_TEST_AAB" | grep -E "jar verified\."
+            TEST_AAB_ENTRIES=$(jar tf single-bundle/solar-drift-closed-testing.aab)
+            printf '%s\n' "$TEST_AAB_ENTRIES" | grep -E '^META-INF/.*\.(RSA|DSA|EC)$'
+            TEST_AAB_SHA1=$(keytool -printcert -jarfile single-bundle/solar-drift-closed-testing.aab | awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}')
+            EXPECTED_BUNDLE_SHA1="${{ steps.keystore.outputs.sha1 }}"
+            echo "Verified Closed Testing AAB certificate SHA1: $TEST_AAB_SHA1"
+            if [ -z "$TEST_AAB_SHA1" ] || [ "$TEST_AAB_SHA1" != "$EXPECTED_BUNDLE_SHA1" ]; then
+              echo "::error::Closed Testing AAB certificate SHA1 ($TEST_AAB_SHA1) does not match expected upload key SHA1 ($EXPECTED_BUNDLE_SHA1)."
+              exit 1
+            fi
           else
             cp android/app/build/outputs/apk/debug/app-debug.apk single-bundle/solar-drift-test.apk
+            "$APKSIGNER" verify --print-certs single-bundle/solar-drift-test.apk
           fi
-          "$APKSIGNER" verify --print-certs single-bundle/solar-drift-test.apk
 
       # =========================================================================
-      # PASS 2: PLAY STORE AAB — REAL LIVE ADS ONLY (SIGNED, PORTRAIT)
+      # PASS 2: PRODUCTION PLAY STORE AAB — REAL LIVE ADS ONLY (SIGNED, PORTRAIT)
       # =========================================================================
-      - name: Build web assets for Play Store AAB (REAL ADS)
+      - name: Build web assets for Production Play Store AAB (REAL ADS)
         if: steps.keystore.outputs.signed == 'true'
         env:
           VITE_ADMOB_TEST_MODE: 'false'
@@ -314,11 +334,11 @@ jobs:
           VITE_ADMOB_REWARDED_UNIT_ID: ${{ secrets.VITE_ADMOB_REWARDED_UNIT_ID || 'ca-app-pub-7953133690157762/4143840585' }}
         run: npm run build
 
-      - name: Sync Capacitor Android (Play Store AAB)
+      - name: Sync Capacitor Android (Production Play Store AAB)
         if: steps.keystore.outputs.signed == 'true'
         run: npx cap sync android
 
-      - name: Build signed Play Store AAB
+      - name: Build signed Production Play Store AAB
         if: steps.keystore.outputs.signed == 'true'
         working-directory: android
         env:
@@ -329,9 +349,9 @@ jobs:
             --no-daemon --stacktrace \
             -PadmobTestMode=false \
             -PversionName="${{ steps.version.outputs.name }}" \
-            -PversionCode="${{ steps.version.outputs.code }}"
+            -PversionCode="${{ steps.version.outputs.prod_code }}"
 
-      - name: Verify and stage signed Play Store AAB
+      - name: Verify and stage signed Production Play Store AAB
         if: steps.keystore.outputs.signed == 'true'
         run: |
           set -euo pipefail
@@ -344,7 +364,7 @@ jobs:
           printf '%s\n' "$AAB_ENTRIES" | grep -E '^META-INF/.*\.(RSA|DSA|EC)$'
           AAB_SHA1=$(keytool -printcert -jarfile single-bundle/solar-drift-playstore.aab | awk -F': ' '/SHA1:/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print toupper($2); exit}')
           EXPECTED_BUNDLE_SHA1="${{ steps.keystore.outputs.sha1 }}"
-          echo "Verified Play Store AAB certificate SHA1: $AAB_SHA1"
+          echo "Verified Production Play Store AAB certificate SHA1: $AAB_SHA1"
           if [ -z "$AAB_SHA1" ] || [ "$AAB_SHA1" != "$EXPECTED_BUNDLE_SHA1" ]; then
             echo "::error::Built AAB certificate SHA1 ($AAB_SHA1) does not match expected upload key SHA1 ($EXPECTED_BUNDLE_SHA1)."
             exit 1
@@ -356,26 +376,28 @@ jobs:
             cp -r play-store-assets single-bundle/play-store-assets
           fi
           cat > single-bundle/README.txt <<EOF
-          SOLAR DRIFT — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})
+          SOLAR DRIFT — v${{ steps.version.outputs.name }}
           Orientation: Portrait Only
 
           Contents:
-          - solar-drift-test.apk       -> Signed test APK (Google TEST ads ONLY — install on Android phone to test)
-          - solar-drift-playstore.aab  -> Signed Play Store bundle (LIVE production ads — upload to Google Play Console)
-          - play-store-assets/         -> 512x512 App Icon, 1024x500 Feature Graphic, 7 Phone Screenshots & ZIP packs
-          - signing-key/               -> Included when a new upload key is generated (SAVE OFFLINE & add to GitHub Secrets!)
+          - solar-drift-closed-testing.aab -> Signed Play Console Closed Testing bundle (Google TEST ads ONLY, code ${{ steps.version.outputs.test_code }})
+          - solar-drift-playstore.aab      -> Signed Play Console Production bundle (LIVE production ads ONLY, code ${{ steps.version.outputs.prod_code }})
+          - solar-drift-test.apk           -> Signed direct-install APK (Google TEST ads ONLY, code ${{ steps.version.outputs.test_code }})
+          - play-store-assets/             -> 512x512 App Icon, 1024x500 Feature Graphic, 7 Phone Screenshots & ZIP packs
+          - signing-key/                   -> Included only when manually requested via regenerate_keystore
           EOF
           ls -lhR single-bundle/
 
       - name: Write build summary
         run: |
-          echo "## Solar Drift Single Android Package — v${{ steps.version.outputs.name }} (code ${{ steps.version.outputs.code }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Solar Drift Single Android Package — v${{ steps.version.outputs.name }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Everything is packaged inside **one single download**: **\`solar-drift-android-package\`**" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **\`solar-drift-test.apk\`** — Signed & verified · **Google Test Ads ONLY** · Portrait" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **\`solar-drift-test.apk\`** (code \`${{ steps.version.outputs.test_code }}\`) — Signed & verified · **Google Test Ads ONLY** · Direct phone install" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            echo "- **\`solar-drift-playstore.aab\`** — Signed & verified · **SHA1: \`${{ steps.keystore.outputs.sha1 }}\`** · Live AdMob Ads · Portrait" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **\`solar-drift-closed-testing.aab\`** (code \`${{ steps.version.outputs.test_code }}\`) — Signed & verified · **SHA1: \`${{ steps.keystore.outputs.sha1 }}\`** · **Google Test Ads ONLY** · Upload to **Play Console Closed Testing**" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **\`solar-drift-playstore.aab\`** (code \`${{ steps.version.outputs.prod_code }}\`) — Signed & verified · **SHA1: \`${{ steps.keystore.outputs.sha1 }}\`** · **Live AdMob Ads ONLY** · Upload to **Play Console Production**" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ -d single-bundle/play-store-assets ]; then
             echo "- **\`play-store-assets/\`** — 512×512 App Icon, 1024×500 Feature Graphic, 7 Screenshots & ZIP files for Play Console" >> "$GITHUB_STEP_SUMMARY"
@@ -393,7 +415,7 @@ jobs:
           path: single-bundle/
           retention-days: 1
 
-      - name: Upload single package (APK + AAB)
+      - name: Upload single package (APK + Closed Testing AAB + Production AAB)
         if: steps.keystore.outputs.generated != 'true'
         uses: actions/upload-artifact@v6
         with:
@@ -401,7 +423,7 @@ jobs:
           path: single-bundle/
           retention-days: 30
 
-      - name: Attach APK & AAB to GitHub Release on version tags
+      - name: Attach APK & AABs to GitHub Release on version tags
         if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -409,11 +431,11 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" single-bundle/solar-drift-test.apk single-bundle/solar-drift-playstore.aab --clobber
+            gh release upload "$TAG_NAME" single-bundle/solar-drift-test.apk single-bundle/solar-drift-closed-testing.aab single-bundle/solar-drift-playstore.aab --clobber
           else
-            gh release create "$TAG_NAME" single-bundle/solar-drift-test.apk single-bundle/solar-drift-playstore.aab \
+            gh release create "$TAG_NAME" single-bundle/solar-drift-test.apk single-bundle/solar-drift-closed-testing.aab single-bundle/solar-drift-playstore.aab \
               --title "Solar Drift $TAG_NAME" \
-              --notes "Signed Android builds for Solar Drift ($TAG_NAME): solar-drift-test.apk (test ads) and solar-drift-playstore.aab (Play Store release)."
+              --notes "Signed Android builds for Solar Drift ($TAG_NAME): solar-drift-closed-testing.aab (test ads for Closed Testing), solar-drift-playstore.aab (live ads for Production), and solar-drift-test.apk (test ads APK)."
           fi
 
       - name: Clean up decoded keystore & bundle
